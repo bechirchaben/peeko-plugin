@@ -6,6 +6,7 @@
 
 class QLabel;
 class QVBoxLayout;
+struct QCef;
 
 // Onglet Peeko affiché dans OBS (menu Docks > Peeko).
 class PeekoDock : public QWidget {
@@ -19,16 +20,18 @@ public:
 	void setReplayBufferState(bool active);
 
 	// À appeler sur le thread UI, une fois obs-browser chargé (après FINISHED_LOADING).
-	// Retourne false si le navigateur intégré d'OBS n'est pas disponible.
-	bool attachBrowser(const std::string &url);
+	// Démarre le navigateur intégré d'OBS si besoin, puis affiche la page dès qu'il est prêt.
+	void attachBrowser(const std::string &url);
 
 private:
 	void applyLiveState(bool live);
 	void applyReplayBufferState(bool active);
+	void createBrowserWhenReady(const std::string &url, int attemptsLeft);
 
 	QVBoxLayout *layout_ = nullptr;
 	QLabel *liveValue_ = nullptr;
 	QLabel *replayValue_ = nullptr;
 	QLabel *browserStatus_ = nullptr;
 	QWidget *browser_ = nullptr;
+	QCef *cef_ = nullptr;
 };

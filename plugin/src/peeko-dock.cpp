@@ -8,9 +8,14 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QMetaObject>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace {
+
+constexpr int kBrowserInitPollMs = 250;
+constexpr int kBrowserInitAttempts = 120; // 30 s maximum
+constexpr int kBrowserMinLines = 8;
 
 QString moduleText(const char *key)
 {
@@ -49,31 +54,54 @@ PeekoDock::PeekoDock(QWidget *parent) : QWidget(parent)
 	applyReplayBufferState(false);
 }
 
-bool PeekoDock::attachBrowser(const std::string &url)
+void PeekoDock::attachBrowser(const std::string &url)
 {
-	if (browser_)
-		return true;
+	if (browser_ || cef_)
+		return;
 
-	QCef *cef = obs_browser_init_panel();
-	if (!cef || !cef->init_browser() || !cef->wait_for_browser_init()) {
-		obs_log(LOG_WARNING, "navigateur intégré d'OBS indisponible");
+	cef_ = obs_browser_init_panel();
+	if (!cef_) {
+		obs_log(LOG_WARNING, "module obs-browser introuvable");
 		browserStatus_->setText(moduleText("Peeko.Browser.Unavailable"));
-		return false;
+		return;
 	}
 
-	QCefWidget *widget = cef->create_widget(this, url);
+	// init_browser() renvoie false quand CEF n'était pas encore lancé : il démarre alors
+	// en arrière-plan. On attend sans bloquer l'interface d'OBS (comme le fait OBS lui-même).
+	cef_->init_browser();
+	createBrowserWhenReady(url, kBrowserInitAttempts);
+}
+
+void PeekoDock::createBrowserWhenReady(const std::string &url, int attemptsLeft)
+{
+	if (!cef_->initialized()) {
+		if (attemptsLeft <= 0) {
+			obs_log(LOG_WARNING, "le navigateur intégré d'OBS n'a pas démarré à temps");
+			browserStatus_->setText(moduleText("Peeko.Browser.Unavailable"));
+			return;
+		}
+		QTimer::singleShot(kBrowserInitPollMs, this,
+				   [this, url, attemptsLeft]() { createBrowserWhenReady(url, attemptsLeft - 1); });
+		return;
+	}
+
+	QCefWidget *widget = cef_->create_widget(this, url);
 	if (!widget) {
+		obs_log(LOG_WARNING, "création de la vue web impossible");
 		browserStatus_->setText(moduleText("Peeko.Browser.Unavailable"));
-		return false;
+		return;
 	}
 
 	browser_ = widget;
+	// Sans taille minimale, la vue web est écrasée à 0 dans un onglet peu haut.
+	// Hauteur exprimée en lignes de texte pour suivre l'échelle d'affichage.
+	widget->setMinimumHeight(fontMetrics().height() * kBrowserMinLines);
 	// Le navigateur remplace l'espace vide en bas de l'onglet.
-	layout_->takeAt(layout_->count() - 1);
+	delete layout_->takeAt(layout_->count() - 1);
 	layout_->addWidget(widget, 1);
+	widget->show();
 	browserStatus_->setText(moduleText("Peeko.Browser.Ok"));
 	obs_log(LOG_INFO, "navigateur intégré chargé : %s", url.c_str());
-	return true;
 }
 
 void PeekoDock::setLiveState(bool live)

@@ -77,10 +77,10 @@ Chaque sprint dure environ 1 à 2 semaines et se termine par quelque chose de te
 | Point | Statut | Détail |
 |---|---|---|
 | Build du plugin | ✅ | `plugin/` (obs-plugintemplate, SDK OBS 31.1.1), compilé sans avertissement avec VS 2022. Installation : `plugin\install-dev.ps1` |
-| Onglet dans OBS | ⏳ à vérifier | Installé dans `C:\ProgramData\obs-studio\plugins\peeko`. Redémarrer OBS → Docks > Peeko |
-| Interface web dans l'onglet | ⏳ à vérifier | Utilise le navigateur intégré d'OBS (`obs-browser`). Page de test : `plugin/data/ui/index.html` |
+| Onglet dans OBS | ✅ | Testé dans OBS 32.2.2. Nouvel emplacement OBS (pas « Legacy ») : `C:\ProgramData\obs-studio\plugins\peeko\peeko.dll` + `data\` |
+| Interface web dans l'onglet | ✅ | `obs-browser` affiche `plugin/data/ui/index.html` dans l'onglet, JavaScript actif. Toute l'interface de Peeko pourra être faite en HTML |
 | Chat Kick | ✅ | `spikes/kick_chat.py` : 60 messages en 45 s sur un vrai live, sans compte. Infos de chaîne, catégorie et clips récupérés |
-| Whisper derja | ⏳ extraits à fournir | `spikes/whisper_derja.py` est prêt. Il faut 3 ou 4 extraits dans `spikes/samples/` |
+| Whisper derja | ⚠️ faisable, qualité moyenne | Testé avec `large-v3`, sur processeur, sur 2 clips Kick de la chaîne (`spikes/fetch_kick_audio.py`). Détail ci-dessous |
 | Publication | ✅ étude faite | Voir « Sprint 8 », mis à jour ci-dessous |
 
 Ce qu'on a appris sur Kick :
@@ -88,6 +88,17 @@ Ce qu'on a appris sur Kick :
 - **API officielle** : les événements n'arrivent que par webhook, ce qui demande un serveur public. Elle n'est donc pas utilisable telle quelle.
 - **Clips des viewers** : aucun événement en direct, seulement un polling de `/api/v2/channels/<slug>/clips` toutes les ~30 s. L'heure de début du clip n'est pas fournie. Il faut l'estimer : début ≈ `created_at - duration`.
 - **Rires** : les emotes arrivent sous la forme `[emote:id:NOM]`. Les emotes KEKW personnalisées sont bien détectées. Un faux positif à corriger au Sprint 3 : `h{3,}` dans un nom d'emote (« …uhhhhh »).
+
+Ce qu'on a appris sur Whisper et la derja tunisienne (faster-whisper 1.2.1, `large-v3`, Ryzen 7 5800H sans GPU) :
+- **Transcription** : Whisper « réécrit » souvent la derja en arabe standard (`لقد ذهب`…). Il invente parfois sur la musique ou le chant.
+- **Traduction directe en anglais** (`task=translate`) : le sens général passe sur les phrases courtes du jeu (« we'll catch him », « he's dead »). Elle est approximative ailleurs.
+- **Vitesse sur processeur** : 1,2× à 8,6× la durée de l'audio. Environ 15 min pour 2 clips (108 s), traduction comprise. C'est trop lent pour 15 clips par live sur un PC sans GPU NVIDIA. Avec une carte NVIDIA, on attend 10 à 20× plus vite.
+- **Pistes pour le Sprint 6** :
+  - Transcrire, puis traduire avec un LLM local (meilleur contexte).
+  - Tester `large-v3-turbo` (rapide, mais pas fait pour traduire).
+  - Chercher des modèles affinés sur la derja.
+  - Prévoir un mode « sans sous-titres » pour les PC sans GPU.
+- PyAV doit rester `<16` avec faster-whisper 1.2.1 (`spikes/requirements.txt`).
 
 ### Sprint 1 — Onglet Peeko et moteur
 - Le plugin lance `peeko-engine` et affiche son UI dans l'onglet.

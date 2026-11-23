@@ -1,0 +1,5 @@
+faster-whisper==1.2.1
+# faster-whisper 1.2.1 appelle av.open(metadata_errors=...), supprimé dans PyAV 16+
+av>=11,<16
+websockets
+httpx
