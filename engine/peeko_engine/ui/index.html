@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Peeko</title>
+  <link rel="stylesheet" href="/ui/style.css">
+  <script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Peeko</div>
+    <div class="pills">
+      <span class="pill" id="pill-obs">OBS</span>
+      <span class="pill" id="pill-live">Hors ligne</span>
+      <span class="pill" id="pill-replay">Replay Buffer</span>
+    </div>
+    <button class="icon-btn" id="open-external" type="button" title="Ouvrir dans le navigateur (plus grand)">↗</button>
+  </header>
+
+  <main id="main-view">
+    <section class="card" id="capture-card">
+      <div class="card-head">
+        <h2>Capture verticale</h2>
+        <span class="capture-state" id="capture-state">Arrêtée</span>
+      </div>
+      <p class="hint" id="capture-detail">Elle démarre avec le live et garde les dernières minutes en mémoire.</p>
+      <p class="capture-error" id="capture-error" hidden></p>
+      <div class="row wrap">
+        <button type="button" class="primary" id="capture-clip" disabled title="Noter un moment fort">✂ Clip !</button>
+        <button type="button" id="capture-toggle">Démarrer un test</button>
+        <button type="button" class="ghost" id="capture-open" hidden>Ouvrir le dossier</button>
+      </div>
+      <label class="check"><input type="checkbox" id="capture-auto"> Démarrer et arrêter avec le live</label>
+      <p class="hint" id="capture-perf" hidden></p>
+      <p class="hint">Raccourci clavier : Paramètres d’OBS › Raccourcis › « Peeko : Clip ! ».</p>
+      <ul class="clips" id="capture-clips"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Chaîne Kick</h2>
+      <form class="row" id="kick-form">
+        <input id="kick-slug" type="text" placeholder="kick.com/ta-chaine" autocomplete="off" spellcheck="false">
+        <button type="submit">Vérifier</button>
+      </form>
+      <div class="kick-result" id="kick-result" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Dossier des clips</h2>
+      <div class="row">
+        <input id="clips-dir" type="text" spellcheck="false">
+        <button type="button" id="browse-dir">Parcourir…</button>
+      </div>
+      <p class="hint">Les moments forts et les clips montés seront enregistrés ici.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Scènes</h2>
+        <button type="button" class="ghost" id="reload-scenes" title="Recharger la liste des scènes">↻</button>
+      </div>
+      <p class="hint">Pour chaque scène, choisis comment le clip vertical sera monté.</p>
+      <ul class="scenes" id="scenes"></ul>
+    </section>
+  </main>
+
+  <section id="editor" class="editor" hidden>
+    <div class="card-head">
+      <button type="button" class="ghost" id="editor-back">← Retour</button>
+      <h2 id="editor-title">Zones</h2>
+    </div>
+
+    <div class="pickers" id="source-pickers">
+      <label class="picker" for="camera-source">
+        <span class="swatch swatch-camera"></span><span>Caméra</span>
+        <select id="camera-source"></select>
+      </label>
+      <label class="picker" for="game-source">
+        <span class="swatch swatch-game"></span><span>Jeu</span>
+        <select id="game-source"></select>
+      </label>
+    </div>
+    <div class="row wrap" id="fullscreen-tools" hidden>
+      <label for="fullscreen-mode">Mode</label>
+      <select id="fullscreen-mode">
+        <option value="blur_fit">Image entière sur fond flouté</option>
+        <option value="center_crop">Recadrage au centre</option>
+      </select>
+    </div>
+
+    <p class="hint" id="editor-hint"></p>
+    <div class="card-head">
+      <h3>Scène dans OBS</h3>
+      <button type="button" class="ghost" id="refresh-shot">↻ Nouvelle capture</button>
+    </div>
+    <div class="shot-wrap" id="shot-wrap">
+      <canvas id="shot-canvas"></canvas>
+      <div class="shot-status" id="shot-status">Capture de la scène…</div>
+    </div>
+
+    <div class="row" id="share-row">
+      <label for="camera-share">Part de la caméra</label>
+      <input id="camera-share" type="range" min="20" max="60" step="1">
+      <output id="camera-share-value"></output>
+    </div>
+
+    <h3>Aperçu 9:16</h3>
+    <div class="preview-wrap">
+      <canvas id="preview-canvas" width="540" height="960"></canvas>
+    </div>
+
+    <div class="row end">
+      <button type="button" class="ghost" id="editor-cancel">Annuler</button>
+      <button type="button" class="primary" id="editor-save">Valider</button>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

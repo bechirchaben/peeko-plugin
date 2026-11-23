@@ -20,11 +20,16 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-frontend-api.h>
 #include <plugin-support.h>
 
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QMainWindow>
+#include <QMetaObject>
 
-#include <string>
-
+#include "engine-bridge.hpp"
+#include "obs-api.hpp"
 #include "peeko-dock.hpp"
+#include "peeko-view.hpp"
+#include "vertical-capture.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -32,55 +37,126 @@ OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 namespace {
 
 constexpr const char *kDockId = "peeko-dock";
+constexpr const char *kHotkeySaveKey = "peeko-clip-hotkey";
 
 // Le dock appartient à la fenêtre principale d'OBS (Qt le détruit avec elle).
 PeekoDock *g_dock = nullptr;
+EngineBridge *g_engine = nullptr;
+VerticalCapture *g_vertical = nullptr;
+obs_hotkey_id g_clipHotkey = OBS_INVALID_HOTKEY_ID;
 
-void refresh_dock_state()
+void start_engine()
 {
-	if (!g_dock)
-		return;
-	g_dock->setLiveState(obs_frontend_streaming_active());
-	g_dock->setReplayBufferState(obs_frontend_replay_buffer_active());
+	g_engine = new EngineBridge();
+	g_engine->setVerticalCapture(g_vertical);
+	QObject::connect(g_vertical, &VerticalCapture::event, g_engine,
+			 [](const QString &name, const QJsonObject &data) {
+				 if (g_engine)
+					 g_engine->sendEvent(name, data);
+			 });
+	QObject::connect(g_engine, &EngineBridge::ready, g_dock, [](const QString &url) {
+		if (g_dock)
+			g_dock->showEngineUi(url);
+	});
+	QObject::connect(g_engine, &EngineBridge::failed, g_dock, [](const QString &message) {
+		if (g_dock)
+			g_dock->showMessage(message);
+	});
+	g_engine->start();
 }
 
-// URL de l'interface web de l'onglet. Sprint 0 : page statique livrée avec le plugin.
-// Sprint 1 : interface servie par peeko-engine (http://127.0.0.1:<port>).
-std::string ui_url()
+void stop_vertical()
 {
-	char *path = obs_module_file("ui/index.html");
-	if (!path)
-		return {};
-	std::string url = "file:///";
-	for (const char *c = path; *c; ++c)
-		url += (*c == '\\') ? '/' : *c;
-	bfree(path);
-	return url;
+	delete g_vertical; // arrête le canevas, l'encodeur et le Replay Buffer verticaux
+	g_vertical = nullptr;
+}
+
+void stop_engine()
+{
+	delete g_engine; // arrête le moteur proprement
+	g_engine = nullptr;
+}
+
+void forward(const char *event, const QJsonObject &data = {})
+{
+	if (g_engine)
+		g_engine->sendEvent(QString::fromLatin1(event), data);
 }
 
 void on_frontend_event(enum obs_frontend_event event, void *)
 {
 	switch (event) {
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
-		// obs-browser n'est garanti prêt qu'une fois OBS entièrement chargé.
-		if (g_dock) {
-			const std::string url = ui_url();
-			if (!url.empty())
-				g_dock->attachBrowser(url);
-		}
-		refresh_dock_state();
+		// obs-browser et les scènes ne sont prêts qu'une fois OBS entièrement chargé.
+		start_engine();
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
+		forward("streamingStarted");
+		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
+		forward("streamingStopped");
+		break;
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED:
+		forward("replayBufferStarted");
+		break;
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
-		refresh_dock_state();
+		forward("replayBufferStopped");
+		break;
+	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
+		forward("recordingStarted");
+		break;
+	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
+		forward("recordingStopped");
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_CHANGED:
+		if (g_vertical)
+			g_vertical->onSceneChanged();
+		forward("sceneChanged", QJsonObject{{"name", peeko::obs::status().value("currentScene")}});
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING:
+		if (g_vertical)
+			g_vertical->onCollectionChanging();
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+		if (g_vertical)
+			g_vertical->onSceneChanged();
+		forward("sceneListChanged");
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_LIST_CHANGED:
+		forward("sceneListChanged");
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
+		stop_vertical(); // avant la fermeture d'OBS : le canevas doit être libéré tant que libobs tourne
+		stop_engine();
 		g_dock = nullptr;
 		break;
 	default:
 		break;
+	}
+}
+
+// Raccourci « Peeko : Clip ! » (Paramètres > Raccourcis d'OBS). Appelé sur le fil des raccourcis.
+void on_clip_hotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (!pressed)
+		return;
+	const qint64 time = QDateTime::currentMSecsSinceEpoch();
+	QMetaObject::invokeMethod(
+		qApp, [time]() { forward("clipHotkey", QJsonObject{{"time", double(time) / 1000.0}}); },
+		Qt::QueuedConnection);
+}
+
+// Les touches choisies sont gardées dans la collection de scènes, comme les raccourcis d'OBS.
+void on_frontend_save(obs_data_t *data, bool saving, void *)
+{
+	if (saving) {
+		obs_data_array_t *keys = obs_hotkey_save(g_clipHotkey);
+		obs_data_set_array(data, kHotkeySaveKey, keys);
+		obs_data_array_release(keys);
+	} else {
+		obs_data_array_t *keys = obs_data_get_array(data, kHotkeySaveKey);
+		obs_hotkey_load(g_clipHotkey, keys);
+		obs_data_array_release(keys);
 	}
 }
 
@@ -98,6 +174,11 @@ bool obs_module_load(void)
 		return false;
 	}
 
+	peeko::registerViewSource();
+	g_vertical = new VerticalCapture();
+	g_clipHotkey = obs_hotkey_register_frontend("peeko.clip", obs_module_text("Peeko.Hotkey.Clip"), on_clip_hotkey,
+						    nullptr);
+	obs_frontend_add_save_callback(on_frontend_save, nullptr);
 	obs_frontend_add_event_callback(on_frontend_event, nullptr);
 	obs_log(LOG_INFO, "plugin loaded successfully (version %s)", PLUGIN_VERSION);
 	return true;
@@ -106,6 +187,10 @@ bool obs_module_load(void)
 void obs_module_unload(void)
 {
 	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
+	obs_frontend_remove_save_callback(on_frontend_save, nullptr);
+	obs_hotkey_unregister(g_clipHotkey);
+	stop_vertical();
+	stop_engine();
 	g_dock = nullptr;
 	obs_log(LOG_INFO, "plugin unloaded");
 }

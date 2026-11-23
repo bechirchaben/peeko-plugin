@@ -36,7 +36,15 @@ endif()
 
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/plugin-main.cpp src/peeko-dock.cpp src/peeko-dock.hpp src/vendor/browser-panel.hpp
+  PRIVATE
+    src/plugin-main.cpp
+    src/peeko-dock.cpp
+    src/peeko-dock.hpp
+    src/engine-bridge.cpp
+    src/engine-bridge.hpp
+    src/obs-api.cpp
+    src/obs-api.hpp src/peeko-view.cpp src/peeko-view.hpp src/vertical-capture.cpp src/vertical-capture.hpp
+    src/vendor/browser-panel.hpp
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

@@ -24,4 +24,16 @@ New-Item -ItemType Directory -Force $target | Out-Null
 Copy-Item -Force release\peeko\bin\64bit\* $target
 if (Test-Path "$target\data") { Remove-Item -Recurse -Force "$target\data" }
 Copy-Item -Recurse -Force release\peeko\data "$target\data"
-Write-Host "Peeko installé dans $target. Redémarre OBS puis ouvre Docks > Peeko."
+
+# Mode développement : le plugin lance le moteur Python du dépôt (engine\.venv) au lieu de peeko-engine.exe.
+$engineDir = Resolve-Path (Join-Path $PSScriptRoot '..\engine')
+$python = Join-Path $engineDir '.venv\Scripts\python.exe'
+if (-not (Test-Path $python)) {
+    throw "Moteur non installé : crée engine\.venv puis lance « engine\.venv\Scripts\python.exe -m pip install -e engine[dev] »."
+}
+$configDir = Join-Path $env:APPDATA 'obs-studio\plugin_config\peeko'
+New-Item -ItemType Directory -Force $configDir | Out-Null
+$devConfig = @{ engine_command = @("$python", '-m', 'peeko_engine'); engine_cwd = "$engineDir" } | ConvertTo-Json
+[System.IO.File]::WriteAllText((Join-Path $configDir 'dev.json'), $devConfig, (New-Object System.Text.UTF8Encoding $false))
+
+Write-Host "Peeko installé dans $target (moteur : $engineDir). Redémarre OBS puis ouvre Docks > Peeko."

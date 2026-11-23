@@ -1,0 +1,49 @@
+// Flou du fond pour la disposition « plein écran » de Peeko.
+// L'image arrive déjà réduite (1/8) : 81 lectures sur la petite texture suffisent pour un flou large,
+// puis l'agrandissement bilinéaire lisse le tout. Le fond est assombri pour faire ressortir l'image du milieu.
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float2 texel;
+
+sampler_state linearSampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData vert_out;
+	vert_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = v_in.uv;
+	return vert_out;
+}
+
+float4 PSBlur(VertData v_in) : TARGET
+{
+	float3 sum = float3(0.0, 0.0, 0.0);
+	float total = 0.0;
+	for (float x = -4.0; x <= 4.0; x += 1.0) {
+		for (float y = -4.0; y <= 4.0; y += 1.0) {
+			float weight = exp(-(x * x + y * y) / 18.0);
+			sum += image.Sample(linearSampler, v_in.uv + float2(x, y) * texel).rgb * weight;
+			total += weight;
+		}
+	}
+	return float4(sum / total * 0.55, 1.0);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSBlur(v_in);
+	}
+}

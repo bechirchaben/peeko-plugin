@@ -15,3 +15,6 @@ plugin/release/
 plugin/configure.log
 plugin/build.log
 spikes/*.log
+
+# Paquet Python installé en mode éditable
+*.egg-info/
