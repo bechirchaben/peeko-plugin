@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Peeko</title>
+  <style>
+    :root {
+      --bg: #1e1f29;
+      --card: #2a2b38;
+      --text: #e8e8f0;
+      --muted: #9a9bb0;
+      --accent: #53fc18;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0.75rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 0.875rem;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 0.5rem;
+      padding: 0.75rem;
+      display: grid;
+      gap: 0.375rem;
+    }
+    .ok { color: var(--accent); font-weight: 600; }
+    .muted { color: var(--muted); font-size: 0.8125rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="ok">✔ Interface web Peeko chargée</span>
+    <span class="muted">Sprint 0 : test du navigateur intégré à l'onglet.</span>
+    <span class="muted">JavaScript : <span id="clock">inactif</span></span>
+  </div>
+  <script>
+    const clock = document.getElementById("clock");
+    const tick = () => { clock.textContent = "actif — " + new Date().toLocaleTimeString("fr-FR"); };
+    tick();
+    setInterval(tick, 1000);
+  </script>
+</body>
+</html>

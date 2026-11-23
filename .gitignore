@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Tests du Sprint 0 : extraits de live et résultats (privés, lourds)
+spikes/samples/*
+!spikes/samples/.gitkeep
+spikes/results/
+
+# Build du plugin
+plugin/build_*/
+plugin/.deps/
+plugin/release/
+plugin/configure.log
+plugin/build.log
+spikes/*.log
