@@ -38,12 +38,74 @@
     </section>
 
     <section class="card">
+      <h2>Moments forts</h2>
+      <p class="hint">Le chat et le micro donnent chacun un score. Un moment devient un clip quand leur total atteint le seuil.
+        Le raccourci, le bouton Clip et les clips Kick passent toujours.</p>
+      <div class="row">
+        <label for="threshold">Seuil</label>
+        <input id="threshold" type="range" min="0.5" max="3" step="0.1">
+        <output id="threshold-value"></output>
+      </div>
+      <p class="hint" id="threshold-hint"></p>
+      <ul class="clips" id="moments"></ul>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Micro</h2>
+        <span class="chat-state" id="audio-state">Arrêté</span>
+      </div>
+      <p class="hint" id="audio-detail">Il écoute pendant la capture : quand tu cries ou ris fort, c'est un indice de moment fort.</p>
+      <label class="check"><input type="checkbox" id="audio-enabled"> Utiliser le son du micro</label>
+      <div class="row">
+        <label for="audio-source">Source</label>
+        <select id="audio-source"></select>
+      </div>
+      <div class="row">
+        <label for="audio-sensitivity">Sensibilité</label>
+        <select id="audio-sensitivity">
+          <option value="low">Basse : seulement quand tu cries</option>
+          <option value="normal">Normale</option>
+          <option value="high">Haute : voix posée, petits éclats</option>
+        </select>
+      </div>
+
+      <div class="card-head chat-head">
+        <h3>Commande vocale</h3>
+        <span class="chat-state" id="voice-state"></span>
+      </div>
+      <label class="check"><input type="checkbox" id="voice-enabled"> Dire « Peeko clip » pour noter un moment</label>
+      <p class="hint" id="voice-detail">Comme le raccourci : le moment devient toujours un clip. Reconnaissance sur ton PC, sans Internet.</p>
+    </section>
+
+    <section class="card">
       <h2>Chaîne Kick</h2>
       <form class="row" id="kick-form">
         <input id="kick-slug" type="text" placeholder="kick.com/ta-chaine" autocomplete="off" spellcheck="false">
         <button type="submit">Vérifier</button>
       </form>
       <div class="kick-result" id="kick-result" hidden></div>
+
+      <div class="card-head chat-head">
+        <h3>Détection dans le chat</h3>
+        <span class="chat-state" id="chat-state">Arrêtée</span>
+      </div>
+      <p class="hint" id="chat-detail">Elle tourne pendant la capture verticale : rires, pics de messages et clips des viewers.</p>
+      <label class="check"><input type="checkbox" id="chat-enabled"> Détecter les moments forts dans le chat</label>
+      <label class="check"><input type="checkbox" id="chat-clips"> Les clips Kick des viewers sont des moments forts</label>
+      <div class="row">
+        <label for="chat-sensitivity">Sensibilité</label>
+        <select id="chat-sensitivity">
+          <option value="low">Basse : seulement les grosses vagues</option>
+          <option value="normal">Normale</option>
+          <option value="high">Haute : petit chat, 2 rires suffisent</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="chat-words">Rires en plus</label>
+        <input id="chat-words" type="text" placeholder="ex. ya3tik, mort" spellcheck="false" autocomplete="off">
+      </div>
+      <p class="hint">Déjà reconnus : hhhh, ههههه, haha, mdr, ptdr, lol, xD, KEKW, 😂 🤣 💀…</p>
     </section>
 
     <section class="card">

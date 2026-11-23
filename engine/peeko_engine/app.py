@@ -23,6 +23,10 @@ from aiohttp import web
 from . import __version__
 from .bridge import ObsBridge, ObsError, ObsUnavailable
 from .capture import CaptureError, CaptureManager
+from .audio_monitor import AudioMonitor
+from .chat_monitor import ChatMonitor
+from .moments import MomentJudge
+from .voice import VoiceCommand
 from .config import Settings, SettingsError, SettingsStore, normalize_kick_slug
 from .kick import KickError, fetch_channel
 from .sources import suggest_sources
@@ -49,6 +53,10 @@ TOKEN = web.AppKey("token", str)
 PUBLIC_URL = web.AppKey("public_url", dict)  # {"url": …} : connu seulement une fois le port choisi
 HTTP = web.AppKey("http", aiohttp.ClientSession)
 CAPTURE = web.AppKey("capture", CaptureManager)
+CHAT = web.AppKey("chat", ChatMonitor)
+AUDIO = web.AppKey("audio", AudioMonitor)
+MOMENTS = web.AppKey("moments", MomentJudge)
+VOICE = web.AppKey("voice", VoiceCommand)
 
 _dialog_lock = threading.Lock()
 
@@ -101,6 +109,10 @@ async def get_state(request: web.Request) -> web.Response:
             "obs": obs_state(request.app),
             "settings": request.app[SETTINGS].value.to_dict(),
             "capture": request.app[CAPTURE].status(),
+            "chat": request.app[CHAT].status(),
+            "audio": request.app[AUDIO].status(),
+            "moments": request.app[MOMENTS].status(),
+            "voice": request.app[VOICE].status(),
         }
     )
 
@@ -118,6 +130,8 @@ async def put_settings(request: web.Request) -> web.Response:
     request.app[SETTINGS].value = settings
     log.info("réglages enregistrés (%d scènes)", len(settings.scenes))
     await request.app[CAPTURE].push_config()
+    if settings.voice.enabled and request.app[BRIDGE].connected:
+        request.app[VOICE].prepare()  # télécharge le modèle dès l'activation
     return web.json_response({"settings": settings.to_dict()})
 
 
@@ -133,6 +147,10 @@ async def get_scene_items(request: web.Request) -> web.Response:
     result = await request.app[BRIDGE].request("getSceneItems", {"name": scene})
     result["suggested"] = suggest_sources(result.get("items") or [])
     return web.json_response(result)
+
+
+async def get_audio_sources(request: web.Request) -> web.Response:
+    return web.json_response(await request.app[AUDIO].list_sources())
 
 
 async def get_screenshot(request: web.Request) -> web.Response:
@@ -226,6 +244,10 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
     app[PUBLIC_URL] = {"url": ""}
     holder = app[SETTINGS]
     app[CAPTURE] = CaptureManager(bridge, lambda: holder.value)
+    app[MOMENTS] = MomentJudge(app[CAPTURE], lambda: holder.value)  # avant les détecteurs (ordre des listeners)
+    app[CHAT] = ChatMonitor(app[CAPTURE], app[MOMENTS], lambda: app[HTTP], lambda: holder.value)
+    app[VOICE] = VoiceCommand(store.path.parent / "models", lambda: app[HTTP], lambda at: voice_clip(app, at))
+    app[AUDIO] = AudioMonitor(bridge, app[CAPTURE], app[MOMENTS], lambda: holder.value, app[VOICE])
     app.cleanup_ctx.append(_http_session)
     app.add_routes(
         [
@@ -236,6 +258,7 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
             web.get("/api/obs/scenes", get_scenes),
             web.get("/api/obs/scene-items", get_scene_items),
             web.get("/api/obs/screenshot", get_screenshot),
+            web.get("/api/obs/audio-sources", get_audio_sources),
             web.get("/api/kick/channel", get_kick_channel),
             web.post("/api/browse-folder", browse_folder),
             web.post("/api/open-external", open_external),
@@ -290,9 +313,24 @@ async def serve(config_dir: Path, bridge: ObsBridge, port: int | None, open_brow
     await runner.cleanup()
 
 
+def voice_clip(app: web.Application, at: float) -> None:
+    """« Peeko clip » : comme le raccourci, le moment devient toujours un clip."""
+    capture = app[CAPTURE]
+    if not capture.active:
+        capture.notify("« Peeko clip » entendu, mais la capture verticale n'est pas lancée.", "error")
+        return
+    try:
+        capture.mark("voice", at)
+        capture.notify("Commande vocale « Peeko clip » : moment noté")
+    except CaptureError as exc:
+        capture.notify(str(exc), "error")
+
+
 async def start_capture_if_live(app: web.Application) -> None:
     """Envoie les dispositions au plugin ; si le live a déjà commencé (moteur relancé), reprend la capture."""
     capture = app[CAPTURE]
+    if app[SETTINGS].value.voice.enabled:
+        app[VOICE].prepare()  # en arrière-plan : prêt avant le live
     await capture.push_config()
     if app[BRIDGE].state.get("streaming") and app[SETTINGS].value.capture.auto_start:
         await capture.handle_event("streamingStarted", {})

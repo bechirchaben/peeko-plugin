@@ -1,5 +1,6 @@
 #include "engine-bridge.hpp"
 
+#include "audio-meter.hpp"
 #include "obs-api.hpp"
 #include "vertical-capture.hpp"
 
@@ -256,6 +257,13 @@ void EngineBridge::handleRequest(const QJsonObject &message)
 		if (vertical_)
 			status["vertical"] = vertical_->stats();
 		reply["result"] = status;
+	} else if (method == "getAudioSources") {
+		reply["result"] = peeko::obs::audioSources();
+	} else if (method == "setAudioMeter") {
+		if (!meter_)
+			error = QStringLiteral("Mesure du micro indisponible");
+		else if (meter_->setSource(params.value("source").toString(), params.value("pcm").toBool(), error))
+			reply["result"] = QJsonObject{{"source", meter_->sourceName()}};
 	} else if (method.endsWith("Vertical") && !vertical_) {
 		error = QStringLiteral("Capture verticale indisponible");
 	} else if (method == "setVerticalConfig") {

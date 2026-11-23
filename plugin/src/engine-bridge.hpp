@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 
+class AudioMeter;
 class VerticalCapture;
 
 // Lance peeko-engine et dialogue avec lui : une ligne JSON par message.
@@ -24,6 +25,7 @@ public:
 	void stop();
 	void sendEvent(const QString &name, const QJsonObject &data = {});
 	void setVerticalCapture(VerticalCapture *vertical) { vertical_ = vertical; }
+	void setAudioMeter(AudioMeter *meter) { meter_ = meter; }
 
 signals:
 	void ready(const QString &url);
@@ -49,6 +51,7 @@ private:
 
 	QProcess *process_ = nullptr;
 	VerticalCapture *vertical_ = nullptr;
+	AudioMeter *meter_ = nullptr;
 	QByteArray stdoutBuffer_;
 	QByteArray stderrBuffer_;
 	bool stopping_ = false;

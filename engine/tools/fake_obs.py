@@ -22,6 +22,38 @@ from pathlib import Path
 
 SCENES = ["Jeu", "Just Chatting", "Pause"]
 VERTICAL: dict = {"active": False, "directory": None, "started": 0.0, "saves": 0}
+METER: dict = {"source": "", "thread": None, "pcm": False}
+# Fichier WAV 16 kHz mono joué comme voix du micro 20 s après le début (ex. une phrase « Pico clip »).
+VOICE_WAV = os.environ.get("PEEKO_FAKE_VOICE_WAV")
+AUDIO_SOURCES = [
+    {"name": "Audio du bureau", "type": "wasapi_output_capture", "typeName": "Capture audio de sortie", "muted": False},
+    {"name": "Mic/Aux", "type": "wasapi_input_capture", "typeName": "Capture audio d'entrée", "muted": False},
+]
+
+
+def meter_loop(send) -> None:
+    """Imite la mesure du micro : parole normale, et un cri de 2 s toutes les 40 s."""
+    import base64
+    import wave
+
+    voice = b""
+    if VOICE_WAV:
+        with wave.open(VOICE_WAV, "rb") as file:
+            voice = file.readframes(file.getnframes())
+    start = time.time()
+    tick = 0
+    while METER["source"]:
+        now = time.time()
+        shouting = (now - start) % 40 > 38
+        level = (-13.0 if shouting else -31.0) + (1.5 if tick % 2 else -1.5)
+        data = {"t": now, "rms": level, "peak": level + 6}
+        if METER["pcm"]:
+            offset = (tick - 80) * 8000  # la voix commence 20 s après le début
+            chunk = voice[offset:offset + 8000] if 0 <= offset < len(voice) else b""
+            data["pcm"] = base64.b64encode(chunk.ljust(8000, b"\0")).decode()
+        send({"event": "audioLevel", "data": data})
+        tick += 1
+        time.sleep(0.25)
 
 SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1920 1080">
   <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
@@ -99,6 +131,15 @@ def answer(message: dict, send) -> dict:
             {"id": 1, "name": "Capture du jeu", "type": "game_capture", "typeName": "Capture de jeu",
              "visible": True, "rect": {"x": 0, "y": 0, "w": 1, "h": 1}},
         ]}
+    elif method == "getAudioSources":
+        result = {"sources": AUDIO_SOURCES}
+    elif method == "setAudioMeter":
+        METER["source"] = params.get("source", "")
+        METER["pcm"] = bool(params.get("pcm"))
+        if METER["source"] and not (METER["thread"] and METER["thread"].is_alive()):
+            METER["thread"] = threading.Thread(target=meter_loop, args=(send,), daemon=True)
+            METER["thread"].start()
+        result = {"source": METER["source"]}
     elif method == "setVerticalConfig":
         result = {"ok": True}
     elif method == "startVertical":

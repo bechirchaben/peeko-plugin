@@ -15,6 +15,9 @@ QJsonObject perf();
 // {scenes: [{name}], current}
 QJsonObject sceneList();
 
+// {sources: [{name, type, typeName, muted}]} : sources qui ont du son (micro, son du bureau…)
+QJsonObject audioSources();
+
 // Sources de premier niveau de la scène `name`, du haut vers le bas de la liste OBS.
 // {canvasWidth, canvasHeight, items: [{id, name, type, typeName, visible, rect: {x,y,w,h} | null}]}
 // rect : boîte englobante de la source sur le canevas, en proportions (0 à 1), null si hors champ.

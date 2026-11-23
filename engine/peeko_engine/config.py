@@ -162,12 +162,119 @@ class CaptureSettings:
         }
 
 
+SENSITIVITIES = ("low", "normal", "high")
+MAX_LAUGH_WORDS = 50
+MAX_LAUGH_WORD_LENGTH = 40
+
+
+@dataclass(frozen=True)
+class ChatSettings:
+    """Détection des moments forts dans le chat Kick."""
+
+    enabled: bool = True
+    sensitivity: str = "normal"  # low / normal / high
+    laugh_words: tuple[str, ...] = ()  # mots de rire en plus de la liste intégrée
+    kick_clips: bool = True  # les clips créés par les viewers sont aussi des moments forts
+
+    @classmethod
+    def from_dict(cls, data: Any) -> ChatSettings:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise SettingsError("Réglages du chat invalides")
+        sensitivity = data.get("sensitivity", "normal")
+        if sensitivity not in SENSITIVITIES:
+            raise SettingsError(f"Chat : sensibilité inconnue « {sensitivity} »")
+        raw_words = data.get("laugh_words") or []
+        if isinstance(raw_words, str):
+            raw_words = raw_words.split(",")
+        if not isinstance(raw_words, (list, tuple)):
+            raise SettingsError("Chat : liste des mots de rire invalide")
+        words: list[str] = []
+        for raw in raw_words:
+            word = str(raw).strip().lower()
+            if not word or word in words:
+                continue
+            if len(word) > MAX_LAUGH_WORD_LENGTH:
+                raise SettingsError(f"Chat : mot de rire trop long « {word[:20]}… »")
+            words.append(word)
+        if len(words) > MAX_LAUGH_WORDS:
+            raise SettingsError(f"Chat : {MAX_LAUGH_WORDS} mots de rire au maximum")
+        return cls(
+            enabled=bool(data.get("enabled", True)),
+            sensitivity=sensitivity,
+            laugh_words=tuple(words),
+            kick_clips=bool(data.get("kick_clips", True)),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "enabled": self.enabled,
+            "sensitivity": self.sensitivity,
+            "laugh_words": list(self.laugh_words),
+            "kick_clips": self.kick_clips,
+        }
+
+
+THRESHOLD_RANGE = (0.5, 3.0)
+
+
+@dataclass(frozen=True)
+class VoiceSettings:
+    """Commande vocale « Peeko clip » : comme le raccourci, le moment devient toujours un clip."""
+
+    enabled: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Any) -> VoiceSettings:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise SettingsError("Réglages de la commande vocale invalides")
+        return cls(enabled=bool(data.get("enabled", True)))
+
+    def to_dict(self) -> dict:
+        return {"enabled": self.enabled}
+
+
+@dataclass(frozen=True)
+class AudioSettings:
+    """Détection des moments forts au son du micro (le streamer crie ou rit fort)."""
+
+    enabled: bool = True
+    source: str = ""  # source audio d'OBS ; vide = choix automatique du micro
+    sensitivity: str = "normal"
+
+    @classmethod
+    def from_dict(cls, data: Any) -> AudioSettings:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise SettingsError("Réglages du micro invalides")
+        sensitivity = data.get("sensitivity", "normal")
+        if sensitivity not in SENSITIVITIES:
+            raise SettingsError(f"Micro : sensibilité inconnue « {sensitivity} »")
+        return cls(
+            enabled=bool(data.get("enabled", True)),
+            source=_source_name(data, "source", "Micro") or "",
+            sensitivity=sensitivity,
+        )
+
+    def to_dict(self) -> dict:
+        return {"enabled": self.enabled, "source": self.source, "sensitivity": self.sensitivity}
+
+
 @dataclass(frozen=True)
 class Settings:
     kick_slug: str = ""
     clips_dir: str = field(default_factory=default_clips_dir)
     scenes: dict[str, SceneSettings] = field(default_factory=dict)
     capture: CaptureSettings = field(default_factory=CaptureSettings)
+    chat: ChatSettings = field(default_factory=ChatSettings)
+    audio: AudioSettings = field(default_factory=AudioSettings)
+    voice: VoiceSettings = field(default_factory=VoiceSettings)
+    # Score combiné (chat + micro) à atteindre pour garder un moment. Le raccourci et les clips Kick passent toujours.
+    threshold: float = 1.0
 
     @classmethod
     def from_dict(cls, data: Any) -> Settings:
@@ -182,7 +289,23 @@ class Settings:
             raise SettingsError("Réglages des scènes invalides")
         scenes = {str(name): SceneSettings.from_dict(value, str(name)) for name, value in raw_scenes.items()}
         capture = CaptureSettings.from_dict(data.get("capture"))
-        return cls(kick_slug=kick_slug, clips_dir=clips_dir, scenes=scenes, capture=capture)
+        chat = ChatSettings.from_dict(data.get("chat"))
+        audio = AudioSettings.from_dict(data.get("audio"))
+        voice = VoiceSettings.from_dict(data.get("voice"))
+        threshold = _number(data, "threshold", "Seuil") if "threshold" in data else 1.0
+        low, high = THRESHOLD_RANGE
+        if not low <= threshold <= high:
+            raise SettingsError(f"Le seuil de déclenchement doit être entre {low} et {high}")
+        return cls(
+            kick_slug=kick_slug,
+            clips_dir=clips_dir,
+            scenes=scenes,
+            capture=capture,
+            chat=chat,
+            audio=audio,
+            voice=voice,
+            threshold=round(threshold, 2),
+        )
 
     def to_dict(self) -> dict:
         return {
@@ -191,6 +314,10 @@ class Settings:
             "clips_dir": self.clips_dir,
             "scenes": {name: scene.to_dict() for name, scene in self.scenes.items()},
             "capture": self.capture.to_dict(),
+            "chat": self.chat.to_dict(),
+            "audio": self.audio.to_dict(),
+            "voice": self.voice.to_dict(),
+            "threshold": self.threshold,
         }
 
     def scene(self, name: str) -> SceneSettings:

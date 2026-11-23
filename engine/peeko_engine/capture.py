@@ -45,8 +45,9 @@ class CaptureError(RuntimeError):
 @dataclass
 class Moment:
     time: float  # horodatage (secondes depuis 1970)
-    reason: str  # "hotkey", "button"… (plus tard : "chat", "audio", "kick_clip")
+    reason: str  # "hotkey", "button", "chat_laugh", "chat_peak", "kick_clip" (plus tard : "audio")
     scene: str | None = None
+    details: dict | None = None  # score et messages du chat, infos du clip Kick…
 
 
 def _iso(timestamp: float) -> str:
@@ -71,6 +72,8 @@ class CaptureManager:
         self.error: str | None = None
         self.stats: dict = {}
         self.clips: list[dict] = []
+        # Dernier message pour l'interface (le raccourci est souvent pressé en jeu, onglet caché).
+        self.notice: dict = {"id": 0, "kind": "ok", "message": ""}
         self.pending: list[Moment] = []
         self.save_at: float | None = None
         self._timer: asyncio.Task | None = None
@@ -78,7 +81,12 @@ class CaptureManager:
         self._save_lock = asyncio.Lock()
         self._inflight: tuple[list[Moment], float, asyncio.Future] | None = None
         self._transition = asyncio.Lock()
+        self._listeners: list = []
         bridge.on_event(self.handle_event)
+
+    def add_listener(self, listener) -> None:
+        """`listener` reçoit session_started(dossier, type) (async) et session_stopped() (sync)."""
+        self._listeners.append(listener)
 
     # --- état pour l'interface ---
 
@@ -97,6 +105,7 @@ class CaptureManager:
             "clips": self.clips[-MAX_LISTED_CLIPS:][::-1],
             "stats": self.stats,
             "auto_start": settings.auto_start,
+            "notice": self.notice,
         }
 
     # --- configuration envoyée au plugin ---
@@ -144,6 +153,11 @@ class CaptureManager:
             self.stats = {"vertical": result or {}}
             self._write_session_info()
             self._perf_task = asyncio.create_task(self._perf_loop())
+            for listener in self._listeners:
+                try:
+                    await listener.session_started(session_dir, kind)
+                except Exception:  # un détecteur en panne ne doit pas empêcher la capture
+                    log.exception("démarrage de %s", type(listener).__name__)
             log.info("capture verticale (%s) : %s, encodeur %s", kind, session_dir, self.encoder)
             return self.status()
 
@@ -151,6 +165,13 @@ class CaptureManager:
         async with self._transition:
             if not self.active:
                 return self.status()
+            for listener in self._listeners:  # derniers moments en attente de jugement
+                stopping = getattr(listener, "session_stopping", None)
+                if stopping:
+                    try:
+                        await stopping()
+                    except Exception:
+                        log.exception("fin de session de %s", type(listener).__name__)
             if self.pending:
                 await self.save_now()  # les moments en attente ne doivent pas être perdus
             async with self._save_lock:  # attend la fin d'une écriture en cours
@@ -174,6 +195,11 @@ class CaptureManager:
         if self.pending:
             log.warning("%d moment(s) perdu(s) : la capture s'est arrêtée avant l'écriture", len(self.pending))
             self.pending = []
+        for listener in self._listeners:
+            try:
+                listener.session_stopped()
+            except Exception:
+                log.exception("arrêt de %s", type(listener).__name__)
         self._write_session_info(ended=True)
         log.info("capture verticale terminée (%d clip(s))", len(self.clips))
 
@@ -210,15 +236,26 @@ class CaptureManager:
 
     # --- moments forts ---
 
-    def mark(self, reason: str, at: float | None = None) -> Moment:
-        """Note un moment fort. Le buffer sera écrit `post_roll_seconds` plus tard."""
+    def mark(self, reason: str, at: float | None = None, details: dict | None = None) -> Moment:
+        """Note un moment fort. Le buffer sera écrit `post_roll_seconds` après le moment.
+
+        `at` peut être dans le passé (le chat et les clips Kick réagissent avec du retard).
+        """
         if not self.active:
             raise CaptureError("La capture verticale n'est pas lancée")
-        moment = Moment(time=at or self._clock(), reason=reason, scene=self._bridge.state.get("currentScene"))
+        now = self._clock()
         capture = self._settings().capture
+        moment_time = min(at or now, now)
+        if self.started_at and moment_time < self.started_at:
+            raise CaptureError("Moment antérieur au début de la capture")
+        if now - moment_time > capture.buffer_seconds - PRE_ROLL_SECONDS:
+            raise CaptureError("Moment trop ancien : il n'est plus dans le buffer")
+        moment = Moment(
+            time=moment_time, reason=reason, scene=self._bridge.state.get("currentScene"), details=details
+        )
         target = moment.time + capture.post_roll_seconds
         if self.pending:
-            first = self.pending[0].time
+            first = min(m.time for m in [*self.pending, moment])
             if max(target, self.save_at or target) - first <= capture.buffer_seconds - PRE_ROLL_SECONDS:
                 # assez proche : même fichier, écrit un peu plus tard pour avoir la suite du nouveau moment
                 self.pending.append(moment)
@@ -316,8 +353,15 @@ class CaptureManager:
             elif name == "clipHotkey":
                 if self.active:
                     self.mark("hotkey", data.get("time"))
+                    wait = round(max(0.0, (self.save_at or self._clock()) - self._clock()))
+                    self.notify(f"Raccourci « Clip ! » : moment noté, clip écrit dans {wait} s")
                 else:
                     log.info("raccourci « Clip ! » ignoré : la capture verticale n'est pas lancée")
+                    self.notify(
+                        "Raccourci « Clip ! » reçu, mais la capture verticale n'est pas lancée : "
+                        "lance ton live ou clique sur « Démarrer un test ».",
+                        "error",
+                    )
             elif name == "streamingStarted":
                 if self._settings().capture.auto_start:
                     await self.start("live")
@@ -327,6 +371,10 @@ class CaptureManager:
         except (ObsError, ObsUnavailable, CaptureError, OSError) as exc:
             self.error = str(exc)
             log.error("capture verticale (%s) : %s", name, exc)
+
+    def notify(self, message: str, kind: str = "ok") -> None:
+        """Message affiché une fois dans l'interface (toast)."""
+        self.notice = {"id": self.notice["id"] + 1, "kind": kind, "message": message}
 
     # --- mesure des performances ---
 

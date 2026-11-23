@@ -15,7 +15,7 @@ Usage privé (moi + amis), 100 % gratuit, 100 % local.
 | Caméra / jeu | Choisis **par source OBS** (pas de dessin à la main). Chaque source est rendue seule, donc la webcam posée sur la capture n'apparaît pas en double dans la partie jeu |
 | Sous-titres | Oui, incrustés. Derja / arabe → traduits en anglais, sinon langue d'origine (FR / EN) |
 | Habillage | Nom de la chaîne du streamer sur la vidéo |
-| Déclencheurs | Rires et pics dans le chat + pics audio + clips Kick des viewers + raccourci clavier |
+| Déclencheurs | Rires et pics dans le chat + pics audio + clips Kick des viewers + raccourci clavier + commande vocale « Peeko clip » |
 | Plateformes de live | Kick d'abord, Twitch / YouTube Live plus tard |
 | Montage | Après la fin du live |
 | Validation | Liste des clips après le live : Oui (programmer) / Non (supprimer) |
@@ -167,10 +167,44 @@ Ce qu'on a appris sur Whisper et la derja tunisienne (faster-whisper 1.2.1, `lar
 - Enregistrement du chat de chaque live, pour pouvoir **rejouer** un live et régler les seuils sans streamer.
 - ✅ Fini quand : sur un vrai live, les moments détectés correspondent aux vrais moments drôles.
 
+#### Avancement du Sprint 3 (code écrit, à valider sur un de tes lives)
+- **Moteur** :
+  - `kick_chat.py` lit le chat (Pusher, sans compte), avec reconnexion automatique. La clé publique peut être changée sans recompiler avec `PEEKO_KICK_PUSHER_KEY`.
+  - `detector.py` calcule deux signaux sur les 10 dernières secondes. **Rires** : messages qui rient, envoyés par plusieurs viewers. **Pic** : plus de messages que d'habitude (comparés aux 2 minutes précédentes). Pas de pic dans les 30 premières secondes, le temps de connaître le débit habituel.
+  - Le moment est placé 8 s avant le premier message de la vague (retard du stream et temps de réaction). Une même vague n'est comptée qu'une fois (pause de 45 s).
+  - `chat_monitor.py` démarre avec la capture. Il enregistre `chat.jsonl` dans le dossier du live et surveille toutes les 30 s les clips Kick créés pendant la session. Un clip est placé au milieu de sa durée, 5 s avant sa création. Chaque moment détecté passe par la capture : même fichier si les moments sont proches. Score, messages et viewers sont dans le `.json` du clip.
+  - La capture refuse les moments plus anciens que le buffer ou antérieurs au début de la capture. Ces refus sont listés comme « non capturé ».
+- **Réglages** : détection activée ou non, sensibilité (basse, normale, haute), mots de rire en plus, clips Kick activés ou non.
+- **Rejeu** : `engine\tools\replay_live.py "<dossier du live>" --chat high` affiche les moments qu'on aurait détectés (voir le Sprint 4).
+- **Testé** : 90 tests. Avec le faux OBS branché sur le chat d'une vraie chaîne en direct, un pic réel a été détecté, le clip a été écrit, et le rejeu de `chat.jsonl` donne le même moment. Le format réel des clips Kick a été vérifié sur heyitsbach.
+- **Reste à faire** : un vrai live de heyitsbach pour régler la sensibilité sur un chat en derja.
+
 ### Sprint 4 — Détection audio
 - Niveau sonore du micro (le streamer crie ou rit fort) → score audio.
 - Score final = chat + audio + clips Kick + raccourci, avec un seuil réglable dans l'onglet.
 - ✅ Fini quand : le score combiné détecte plus de bons moments et moins de faux positifs que le chat seul.
+
+#### Avancement du Sprint 4 (code écrit, à valider sur un de tes lives)
+- **Plugin** : `audio-meter` mesure le niveau d'une source audio d'OBS 4 fois par seconde (RMS et crête en dBFS), sans filtre sur la source. Nouvelles méthodes : `getAudioSources` et `setAudioMeter`.
+- **Moteur** :
+  - `audio_detector.py` : le niveau habituel est la médiane de la parole sur 2 min (le silence ne compte pas). Un moment, c'est au moins 10 dB de plus (en sensibilité normale) pendant au moins 0,5 s. Il faut 10 s de parole avant de pouvoir juger. Un claquement bref est ignoré, et un long cri ne compte qu'une fois.
+  - `judge.py` : regroupe les signaux proches (±20 s) et attend 20 s que le chat réagisse. Score combiné = Σ poids × score : rires du chat 1,0, pic du chat 0,7, micro 0,6, clip Kick 1,0. Chaque signal est plafonné à 3. Un moment est gardé si le score atteint le seuil (1,0 par défaut, réglable de 0,5 à 3). Les clips Kick, le raccourci et le bouton passent toujours.
+  - Avec le seuil 1,0 : des rires dans le chat suffisent. Un pic de messages seul ou un cri seul doivent être forts, ou bien confirmés par l'autre signal.
+  - `audio_monitor.py` : le micro est choisi dans l'onglet, ou trouvé automatiquement (capture audio d'entrée). Il est mesuré seulement pendant la capture et enregistré dans `audio.jsonl`.
+  - Le nouveau seuil s'applique aussi aux moments en attente. À l'arrêt de la capture, les moments en attente sont jugés tout de suite.
+- **Interface** :
+  - carte « Moments forts » : seuil, et liste des moments retenus ou écartés avec leur score ;
+  - carte « Micro » : état, niveau actuel et habituel, choix de la source, sensibilité.
+- **Rejeu** : `engine\tools\replay_live.py "<dossier du live>" [--chat high] [--audio normal] [--threshold 1.0]` compare « chat seul » et « chat + micro » sur un live enregistré.
+- **Testé** : 104 tests ; faux OBS avec un micro simulé (un cri toutes les 40 s). Le cri est écarté avec le seuil 1,0, puis capturé avec le seuil 0,8.
+- **Ajout : commande vocale « Peeko clip »** (demandée pendant le sprint) :
+  - Le plugin peut joindre le son du micro en 16 kHz mono à chaque mesure (`setAudioMeter {source, pcm: true}`).
+  - Reconnaissance locale avec **Vosk** et le modèle `vosk-model-small-fr-0.22` (~42 Mo). Le modèle est téléchargé une fois dans `plugin_config/peeko/models`, puis tout fonctionne sans Internet.
+  - Vosk ne cherche que quelques mots : « Peeko » n'est pas dans son vocabulaire, mais « pico » se prononce pareil. La commande compte seulement si « pico » est immédiatement suivi de « clip », à moins de 0,8 s.
+  - L'heure du moment est celle du début de « pico ». Comme le raccourci, la commande passe toujours, et deux détections à moins de 5 s d'écart ne comptent qu'une fois.
+  - Testé avec des phrases lues par la voix française de Windows : « Ah c'est trop drôle. Pico clip ! » est reconnue au bon moment. Deux phrases qui contiennent « clip » ou « pic » seuls ne déclenchent rien.
+  - À vérifier avec ta vraie voix et ton accent (faux déclenchements, distance au micro).
+- **Reste à faire** : installer le plugin (il a changé), puis un vrai live pour comparer « chat seul » et « chat + micro », et essayer « Peeko clip ».
 
 ### Sprint 5 — Montage automatique 9:16 ⭐ premier jalon utilisable
 - Coupe dans le fichier vertical du Sprint 2 : 15 s avant le pic, fin réglable (durée cible 30 à 45 s).

@@ -25,6 +25,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QMainWindow>
 #include <QMetaObject>
 
+#include "audio-meter.hpp"
 #include "engine-bridge.hpp"
 #include "obs-api.hpp"
 #include "peeko-dock.hpp"
@@ -43,12 +44,23 @@ constexpr const char *kHotkeySaveKey = "peeko-clip-hotkey";
 PeekoDock *g_dock = nullptr;
 EngineBridge *g_engine = nullptr;
 VerticalCapture *g_vertical = nullptr;
+AudioMeter *g_meter = nullptr;
 obs_hotkey_id g_clipHotkey = OBS_INVALID_HOTKEY_ID;
 
 void start_engine()
 {
 	g_engine = new EngineBridge();
 	g_engine->setVerticalCapture(g_vertical);
+	g_engine->setAudioMeter(g_meter);
+	QObject::connect(g_meter, &AudioMeter::level, g_engine,
+			 [](double time, double rms, double peak, const QByteArray &pcm) {
+				 if (!g_engine)
+					 return;
+				 QJsonObject data{{"t", time}, {"rms", rms}, {"peak", peak}};
+				 if (!pcm.isEmpty())
+					 data["pcm"] = QString::fromLatin1(pcm.toBase64());
+				 g_engine->sendEvent(QStringLiteral("audioLevel"), data);
+			 });
 	QObject::connect(g_vertical, &VerticalCapture::event, g_engine,
 			 [](const QString &name, const QJsonObject &data) {
 				 if (g_engine)
@@ -67,6 +79,8 @@ void start_engine()
 
 void stop_vertical()
 {
+	delete g_meter; // retire la mesure du micro avant la fermeture d'OBS
+	g_meter = nullptr;
 	delete g_vertical; // arrête le canevas, l'encodeur et le Replay Buffer verticaux
 	g_vertical = nullptr;
 }
@@ -176,6 +190,7 @@ bool obs_module_load(void)
 
 	peeko::registerViewSource();
 	g_vertical = new VerticalCapture();
+	g_meter = new AudioMeter();
 	g_clipHotkey = obs_hotkey_register_frontend("peeko.clip", obs_module_text("Peeko.Hotkey.Clip"), on_clip_hotkey,
 						    nullptr);
 	obs_frontend_add_save_callback(on_frontend_save, nullptr);

@@ -12,7 +12,22 @@ const ZONES = ["camera", "game"];
 const ZONE_COLORS = { camera: "#ff5c6c", game: "#4aa8ff" };
 const ZONE_LABELS = { camera: "Caméra", game: "Jeu" };
 const LAYOUT_LABELS = { gameplay: "Jeu (caméra + jeu)", fullscreen: "Plein écran", ignore: "Ignorer" };
-const REASON_LABELS = { hotkey: "raccourci", button: "bouton" };
+const REASON_LABELS = {
+  hotkey: "raccourci", button: "bouton", chat_laugh: "rires du chat", chat_peak: "pic du chat", kick_clip: "clip Kick",
+  audio: "micro", voice: "commande vocale",
+};
+const VOICE_STATES = {
+  off: ["", ""], disabled: ["Désactivée", ""], downloading: ["Téléchargement…", ""], loading: ["Chargement…", ""],
+  ready: ["Prête", "ok"], listening: ["● Écoute", "ok"], error: ["Erreur", "bad"],
+};
+const AUDIO_STATES = {
+  off: ["Arrêté", ""], disabled: ["Désactivé", ""], no_source: ["Aucun micro trouvé", "bad"],
+  listening: ["● Écoute", "ok"], error: ["Erreur", "bad"],
+};
+const CHAT_STATES = {
+  off: ["Arrêtée", ""], disabled: ["Désactivée", ""], no_channel: ["Chaîne Kick à renseigner", "bad"],
+  connecting: ["Connexion…", ""], connected: ["● Connectée", "ok"], error: ["Erreur", "bad"],
+};
 const DEFAULT_SCENE = {
   layout: "fullscreen", camera_source: null, game_source: null, camera_share: 0.4, fullscreen_mode: "blur_fit",
 };
@@ -28,7 +43,13 @@ const state = {
   kickChannel: null,
   editor: null,
   capture: null,
+  chat: null,
+  audio: null,
+  moments: null,
+  voice: null,
+  audioSources: null,
   captureBusy: false,
+  noticeSeen: null,
 };
 
 // --- utilitaires ---
@@ -107,6 +128,10 @@ function settingsPayload(overrides = {}) {
     clips_dir: state.settings.clips_dir,
     scenes,
     capture: state.settings.capture,
+    chat: state.settings.chat,
+    audio: state.settings.audio,
+    threshold: state.settings.threshold,
+    voice: state.settings.voice,
     ...overrides,
   };
 }
@@ -138,12 +163,21 @@ async function loadState() {
     const wasConnected = state.obs.connected;
     state.obs = data.obs;
     state.capture = data.capture;
+    state.chat = data.chat;
+    state.audio = data.audio;
+    state.moments = data.moments;
+    state.voice = data.voice;
+    showCaptureNotice(data.capture?.notice);
     if (firstLoad) {
       state.settings = data.settings;
       fillSettingsForm();
     }
     renderPills();
     renderCapture();
+    renderChat();
+    renderAudio();
+    renderMoments();
+    renderVoice();
     if (state.obs.connected && (!wasConnected || state.obs.currentScene !== state.currentScene)) {
       loadScenes();
     }
@@ -232,6 +266,144 @@ function renderCapture() {
   }));
 }
 
+// --- détection dans le chat ---
+
+function renderChat() {
+  const chat = state.chat;
+  if (!chat) return;
+  const [label, kind] = CHAT_STATES[chat.state] || [chat.state, ""];
+  const badge = $("chat-state");
+  badge.textContent = label;
+  badge.className = `chat-state ${kind}`;
+  let detail = "Elle tourne pendant la capture verticale : rires, pics de messages et clips des viewers.";
+  if (chat.state === "connected" || chat.messages) {
+    detail = `${chat.messages} messages dont ${chat.laughs} rires · ${chat.per_minute} msg/min`;
+  }
+  if (chat.error) detail = chat.error;
+  $("chat-detail").textContent = detail;
+}
+
+// --- moments forts (score combiné) ---
+
+function thresholdHint(value) {
+  if (value <= 0.8) return "Bas : beaucoup de clips, à trier après le live.";
+  if (value < 1.3) return "Normal : des rires dans le chat suffisent ; un pic de messages ou un cri a besoin d'un autre signal.";
+  return "Haut : il faut que le chat et le micro réagissent ensemble.";
+}
+
+function renderMoments() {
+  const moments = state.moments;
+  if (!moments) return;
+  const slider = $("threshold");
+  if (document.activeElement !== slider) slider.value = moments.threshold;
+  $("threshold-value").textContent = Number(slider.value).toFixed(1);
+  $("threshold-hint").textContent = thresholdHint(Number(slider.value));
+
+  $("moments").replaceChildren(...(moments.decisions || []).slice(0, 8).map((d) => {
+    const signals = Object.keys(d.signals).map((r) => REASON_LABELS[r] || r).join(" + ");
+    let meta = `${formatClock(d.time)} · score ${d.combined}`;
+    if (!d.accepted) meta += " · écarté";
+    else if (!d.captured) meta += " · non capturé";
+    const sample = d.details?.chat_laugh?.sample || d.details?.chat_peak?.sample || [];
+    return el("li", { className: d.accepted && d.captured ? "" : "missed", title: d.error || sample.join(" | ") }, [
+      el("span", { className: "clip-name", textContent: `${d.accepted ? "✓" : "·"} ${signals}` }),
+      el("span", { className: "clip-meta", textContent: meta }),
+    ]);
+  }));
+}
+
+// --- micro ---
+
+function renderAudio() {
+  const audio = state.audio;
+  if (!audio) return;
+  const [label, kind] = AUDIO_STATES[audio.state] || [audio.state, ""];
+  $("audio-state").textContent = label;
+  $("audio-state").className = `chat-state ${kind}`;
+  let detail = "Il écoute pendant la capture : quand tu cries ou ris fort, c'est un indice de moment fort.";
+  if (audio.state === "listening") {
+    const usual = audio.usual_db === null ? "en cours d'apprentissage" : `${audio.usual_db} dB`;
+    detail = `${audio.source} · niveau ${audio.level_db} dB · habituel ${usual}`;
+  }
+  if (audio.error) detail = audio.error;
+  $("audio-detail").textContent = detail;
+}
+
+function renderVoice() {
+  const voice = state.voice;
+  if (!voice) return;
+  const enabled = state.settings?.voice?.enabled !== false;
+  const [label, kind] = enabled ? (VOICE_STATES[voice.state] || [voice.state, ""]) : VOICE_STATES.disabled;
+  $("voice-state").textContent = label;
+  $("voice-state").className = `chat-state ${kind}`;
+  let detail = "Comme le raccourci : le moment devient toujours un clip. Reconnaissance sur ton PC, sans Internet.";
+  if (enabled && voice.state === "downloading") {
+    const percent = voice.progress === null ? "" : ` ${Math.round(voice.progress * 100)} %`;
+    detail = `Téléchargement du modèle vocal français (42 Mo, une seule fois)…${percent}`;
+  } else if (enabled && voice.state === "listening") {
+    detail = `Dis « Peeko clip » après un moment drôle. Entendu ${voice.detections} fois pendant cette capture.`;
+  } else if (enabled && voice.error) {
+    detail = voice.error;
+  }
+  $("voice-detail").textContent = detail;
+}
+
+async function loadAudioSources() {
+  try {
+    state.audioSources = await api("/api/obs/audio-sources");
+  } catch {
+    state.audioSources = state.audioSources || { sources: [], suggested: null };
+  }
+  renderAudioSources();
+}
+
+function renderAudioSources() {
+  const select = $("audio-source");
+  const current = state.settings?.audio?.source || "";
+  const list = state.audioSources?.sources || [];
+  const suggested = state.audioSources?.suggested;
+  const options = [el("option", { value: "", textContent: `Automatique${suggested ? ` (${suggested})` : ""}` })];
+  for (const source of list) {
+    options.push(el("option", { value: source.name, textContent: `${source.name} · ${source.typeName}` }));
+  }
+  if (current && !list.some((s) => s.name === current)) {
+    options.push(el("option", { value: current, textContent: `${current} (introuvable)` }));
+  }
+  select.replaceChildren(...options);
+  select.value = current;
+}
+
+function audioSettingsFromForm() {
+  return {
+    enabled: $("audio-enabled").checked,
+    source: $("audio-source").value,
+    sensitivity: $("audio-sensitivity").value,
+  };
+}
+
+function chatSettingsFromForm() {
+  return {
+    enabled: $("chat-enabled").checked,
+    kick_clips: $("chat-clips").checked,
+    sensitivity: $("chat-sensitivity").value,
+    laugh_words: $("chat-words").value.split(",").map((w) => w.trim()).filter(Boolean),
+  };
+}
+
+async function saveChatSettings() {
+  const ok = await saveSettings({ chat: chatSettingsFromForm() }, "Détection du chat enregistrée (prochaine capture)");
+  if (ok) $("chat-words").value = (state.settings.chat?.laugh_words || []).join(", ");
+}
+
+// Messages du moteur (raccourci « Clip ! » pressé en jeu) : affichés une seule fois.
+function showCaptureNotice(notice) {
+  if (!notice) return;
+  if (state.noticeSeen !== null && notice.id > state.noticeSeen && notice.message) {
+    toast(notice.message, notice.kind);
+  }
+  state.noticeSeen = notice.id;
+}
+
 async function captureAction(path, message) {
   state.captureBusy = true;
   renderCapture();
@@ -283,6 +455,16 @@ async function loadScenes() {
 function fillSettingsForm() {
   $("kick-slug").value = state.settings.kick_slug || "";
   $("clips-dir").value = state.settings.clips_dir || "";
+  const chat = state.settings.chat || {};
+  $("chat-enabled").checked = chat.enabled !== false;
+  $("chat-clips").checked = chat.kick_clips !== false;
+  $("chat-sensitivity").value = chat.sensitivity || "normal";
+  $("chat-words").value = (chat.laugh_words || []).join(", ");
+  const audio = state.settings.audio || {};
+  $("audio-enabled").checked = audio.enabled !== false;
+  $("audio-sensitivity").value = audio.sensitivity || "normal";
+  $("voice-enabled").checked = state.settings.voice?.enabled !== false;
+  loadAudioSources();
   if (state.settings.kick_slug) verifyKick(state.settings.kick_slug, false);
 }
 
@@ -686,6 +868,24 @@ function bindEvents() {
   });
   $("reload-scenes").addEventListener("click", loadScenes);
   $("capture-toggle").addEventListener("click", toggleCapture);
+  for (const id of ["chat-enabled", "chat-clips", "chat-sensitivity", "chat-words"]) {
+    $(id).addEventListener("change", saveChatSettings);
+  }
+  for (const id of ["audio-enabled", "audio-source", "audio-sensitivity"]) {
+    $(id).addEventListener("change", () => saveSettings({ audio: audioSettingsFromForm() }, "Micro enregistré (prochaine capture)"));
+  }
+  $("audio-source").addEventListener("focus", loadAudioSources);
+  $("voice-enabled").addEventListener("change", (event) => {
+    const enabled = event.target.checked;
+    saveSettings({ voice: { enabled } }, enabled ? "Commande vocale activée (prochaine capture)" : "Commande vocale désactivée");
+  });
+  $("threshold").addEventListener("input", (event) => {
+    $("threshold-value").textContent = Number(event.target.value).toFixed(1);
+    $("threshold-hint").textContent = thresholdHint(Number(event.target.value));
+  });
+  $("threshold").addEventListener("change", (event) => {
+    saveSettings({ threshold: Number(event.target.value) }, `Seuil : ${Number(event.target.value).toFixed(1)}`);
+  });
   $("capture-clip").addEventListener("click", markClip);
   $("capture-open").addEventListener("click", () => api("/api/capture/open-folder", { method: "POST" }).catch((err) => toast(err.message, "error")));
   $("capture-auto").addEventListener("change", (event) => {

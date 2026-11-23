@@ -43,7 +43,7 @@ target_sources(
     src/engine-bridge.cpp
     src/engine-bridge.hpp
     src/obs-api.cpp
-    src/obs-api.hpp src/peeko-view.cpp src/peeko-view.hpp src/vertical-capture.cpp src/vertical-capture.hpp
+    src/obs-api.hpp src/peeko-view.cpp src/peeko-view.hpp src/vertical-capture.cpp src/vertical-capture.hpp src/audio-meter.cpp src/audio-meter.hpp
     src/vendor/browser-panel.hpp
 )
 

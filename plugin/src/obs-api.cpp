@@ -209,6 +209,26 @@ QJsonObject sceneList()
 	return QJsonObject{{"scenes", list}, {"current", currentSceneName()}};
 }
 
+QJsonObject audioSources()
+{
+	QJsonArray list;
+	obs_enum_sources(
+		[](void *param, obs_source_t *source) {
+			if (obs_source_get_output_flags(source) & OBS_SOURCE_AUDIO) {
+				const char *id = obs_source_get_id(source);
+				static_cast<QJsonArray *>(param)->append(QJsonObject{
+					{"name", QString::fromUtf8(obs_source_get_name(source))},
+					{"type", QString::fromUtf8(id)},
+					{"typeName", QString::fromUtf8(obs_source_get_display_name(id))},
+					{"muted", obs_source_muted(source)},
+				});
+			}
+			return true;
+		},
+		&list);
+	return QJsonObject{{"sources", list}};
+}
+
 bool screenshotSource(const QString &name, int width, QJsonObject &out, QString &error)
 {
 	const QByteArray utf8 = name.toUtf8();

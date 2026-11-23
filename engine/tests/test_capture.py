@@ -199,3 +199,36 @@ def test_capture_settings_validation():
     with pytest.raises(SettingsError):
         Settings.from_dict({"capture": {"bitrate_kbps": "beaucoup"}})
     assert Settings.from_dict(Settings().to_dict()) == Settings()
+
+
+async def test_hotkey_gives_feedback(setup):
+    _, manager, _ = setup
+    await manager.handle_event("clipHotkey", {"time": None})
+    notice = manager.status()["notice"]
+    assert notice["id"] == 1 and notice["kind"] == "error"
+    assert "pas lancée" in notice["message"]
+    await manager.start("test")
+    await manager.handle_event("clipHotkey", {"time": None})
+    notice = manager.status()["notice"]
+    assert notice["id"] == 2 and notice["kind"] == "ok"
+    assert "moment noté" in notice["message"]
+    await manager.stop()
+
+
+async def test_late_moments_are_accepted_but_not_too_old(tmp_path):
+    holder: dict = {}
+    bridge = CaptureBridge(holder)
+    settings = make_settings(tmp_path, post_roll=30)
+    clock = {"now": 1_800_000_000.0}
+    manager = CaptureManager(bridge, lambda: settings, clock=lambda: clock["now"])
+    await manager.start("test")
+    with pytest.raises(CaptureError):
+        manager.mark("chat_laugh", clock["now"] - 5)  # avant le début de la capture
+    clock["now"] += 200
+    with pytest.raises(CaptureError):
+        manager.mark("kick_clip", clock["now"] - 170)  # plus dans le buffer de 180 s
+    moment = manager.mark("chat_laugh", clock["now"] - 8, {"score": 1.5})
+    assert moment.details == {"score": 1.5}
+    assert manager.save_at == pytest.approx(clock["now"] - 8 + 30)
+    await manager.stop()
+    assert manager.clips[0]["moments"][0]["details"] == {"score": 1.5}

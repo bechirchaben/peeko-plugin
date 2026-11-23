@@ -7,7 +7,8 @@ name = "peeko-engine"
 version = "0.1.0"
 description = "Moteur de Peeko : interface de l'onglet OBS, réglages, détection et montage des clips"
 requires-python = ">=3.12"
-dependencies = ["aiohttp>=3.10"]
+dependencies = ["aiohttp>=3.10",
+    "vosk>=0.3.45"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-aiohttp>=1.0"]
