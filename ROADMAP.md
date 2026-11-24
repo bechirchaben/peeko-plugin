@@ -213,11 +213,66 @@ Ce qu'on a appris sur Whisper et la derja tunisienne (faster-whisper 1.2.1, `lar
 - Export 1080×1920 avec ffmpeg (encodeur GPU si disponible).
 - ✅ Fini quand : à la fin du live, un dossier contient des clips verticaux prêts à poster à la main.
 
+#### Avancement du Sprint 5 (code écrit, à valider après un de tes lives)
+- **Outil** : **PyAV** (paquet Python qui contient les bibliothèques de ffmpeg) plutôt que ffmpeg.exe. Pas d'exécutable externe à télécharger. Les encodeurs NVENC, AMF, Quick Sync et x264 sont disponibles. Le texte est dessiné avec Pillow et mélangé directement dans l'image (PyAV n'a pas le filtre `drawtext`).
+- **Découpe** (`montage.py`, `plan_clips`) :
+  - moment automatique (chat, micro, clip Kick) : 15 s avant et 20 s après (réglable de 5 à 40 s) ;
+  - raccourci et bouton : 10 s de plus avant, et fin 3 s après l'appui ;
+  - commande vocale : 10 s de plus avant, et fin 0,3 s avant « Peeko clip » ;
+  - les fenêtres qui se chevauchent sont fusionnées (60 s au maximum). Un moment avec moins de 6 s de vidéo autour est ignoré.
+- **Rendu** (`render_clip`) : découpe à l'image près, nom de la chaîne (« kick.com/<chaîne> », ou texte libre) à la même place que dans l'aperçu de l'onglet, H.264 + AAC 160 kb/s. L'encodeur est le premier qui fonctionne parmi NVENC, AMF, Quick Sync et x264.
+- **Automatique** (`editor.py`) : le montage se lance à la fin de chaque capture qui a des clips, ou avec le bouton « Monter la dernière capture ». Il se met en pause si une nouvelle capture démarre. Les clips vont dans `<dossier du live>\montés\` avec `montage.json` (statut `pending` pour la liste de validation du Sprint 7).
+- **Piège Windows** : numpy, PyAV et Vosk doivent être chargés au démarrage du moteur (fil principal). Leur premier chargement depuis un fil secondaire bloquait le moteur.
+- **Testé** : 120 tests, dont un vrai rendu sur une petite vidéo de synthèse. Sur ta vraie vidéo de test, 18 s de clip sont montées en 8,4 s avec AMD AMF. De bout en bout avec le faux OBS : capture, Clip !, arrêt, puis clip monté automatiquement.
+- **Pour le Sprint 6** : faster-whisper 1.2.1 ne fonctionne pas avec PyAV ≥ 16 pour lire les fichiers. Il faudra lui passer l'audio déjà décodé (tableau numpy), ce qui évite le problème.
+- **Retour du 24/11/2026** : le nom de la chaîne était en bas de l'image, sur un fond chargé, et dans la zone que TikTok, Reels et Shorts couvrent avec leurs boutons et la légende. Ensuite, à la demande du streamer : **badge « logo Kick + Kick : nom » juste sous la webcam**.
+  - Pilule sombre avec le logo « K » officiel de Kick (forme de `static.kick.com/kick-logo-k.svg`, redessinée en polygone, donc nette à toutes les tailles), « Kick : » en vert et le nom en blanc.
+  - Haut du badge à 1,2 % sous la webcam (d'après la part de la caméra de la scène du moment). En plein écran, à 9 % du haut.
+  - Le champ « Nom » remplace le pseudo Kick ; s'il est vide, c'est le pseudo de la chaîne. L'aperçu 9:16 de l'onglet montre le même badge, à la même place.
+- **Plateforme Kick ou Twitch** (réglage « Plateforme » de la carte Chaîne, champ `platform` + `twitch_login`) :
+  - Twitch : badge violet Twitch (#9146FF), logo « Glitch » officiel en blanc (polygones de `Twitch_Glitch_Logo_Purple.svg`), texte « Twitch : nom » en blanc. Kick : badge sombre, logo et « Kick : » en vert.
+  - Le chat Twitch n'est pas encore lu (état « Pas encore pour Twitch »). Le micro, la voix et le raccourci fonctionnent ; la lecture du chat Twitch reste dans « Plus tard ».
+  - Retour du 24/11 (« l'option Twitch marche mal ») : le champ « Nom » du montage (« heyitsbach ») passait avant le nom Twitch, et les réglages du chat Kick restaient affichés en mode Twitch.
+    - Le champ « Nom » est supprimé : le badge affiche toujours la chaîne écrite dans la carte Chaîne (pseudo Kick ou nom Twitch).
+    - En mode Twitch, les réglages du chat Kick sont cachés. La chaîne Twitch s'enregistre avec un bouton et un « ✓ twitch.tv/nom ». La carte Montage annonce le badge exact.
+- **Retour du 24/11/2026 (« le montage ne marche pas »)** : ✂ Clip ! pressé 1 s après le début d'un test de 18 s. Il n'y avait pas les 25 s avant prévues, donc le moment était ignoré, avec seulement un « Aucun moment » dans l'onglet.
+  - Correction : s'il manque de la vidéo avant le moment, Peeko en prend plus après, et inversement. Le clip garde sa durée prévue tant que le fichier est assez long.
+  - Un moment n'est ignoré que si le fichier a moins de 6 s de vidéo. L'onglet le dit alors clairement (« moment ignoré : moins de 6 s de vidéo »).
+- **Reste à faire** : regarder les clips montés après un vrai live (découpe, son).
+
 ### Sprint 6 — Sous-titres
 - Transcription mot par mot (faster-whisper, en local).
 - Derja / arabe → traduction en anglais. FR / EN → sous-titres dans la langue d'origine.
 - Style « shorts » : gros texte, mot surligné, incrusté dans la vidéo.
 - ✅ Fini quand : les sous-titres sont lisibles et à peu près justes sur des clips réels.
+
+#### Avancement du Sprint 6 (code écrit, à valider sur tes clips)
+- **Mesures** sur le clip derja `clip_ouh_ye_layem` (37 s), traduction en anglais avec les mots horodatés, Ryzen 7 5800H sans GPU, int8 :
+
+  | Modèle | Temps | × durée | Qualité |
+  |---|---|---|---|
+  | small | 16 s | 0,44 | invente (« I'll kill you ») |
+  | **medium** | 40 s | 1,1 | proche de large-v3 (« he's dead », « we're going to chase him ») |
+  | large-v3 | 251 s (+30 s de chargement) | 6,7 | la meilleure, trop lente sans carte NVIDIA |
+
+  → réglage « auto » : **medium** sur processeur, **large-v3** avec une carte NVIDIA (float16).
+- **Moteur** (`subtitles.py`) :
+  - le son du clip est extrait avec PyAV (16 kHz mono), puis donné à faster-whisper sous forme de tableau numpy ;
+  - la langue est détectée. En mode « auto », le français et l'anglais sont gardés, le reste (derja, arabe) est traduit en anglais ;
+  - filtre VAD, et les segments « sans parole » sont ignorés.
+- **Rendu** : groupes de 3 mots ou 18 caractères maximum, en majuscules (Segoe UI Black, contour noir), centrés à 66 % de la hauteur. Le mot prononcé est en vert Kick, ou violet clair pour Twitch. Chaque image de sous-titre est préparée une seule fois puis mélangée en YUV, comme le badge.
+- **Fichiers** : un `.srt` à côté de chaque clip monté, et la transcription (langue, tâche, mots) dans `montage.json`. Elle servira aux titres du Sprint 7.
+- **Réglages** (carte Montage) : sous-titres activés ou non, langue (auto / toujours anglais ; « langue parlée » retiré le 24/11), qualité (auto / rapide / équilibrée / maximale).
+- **Testé** : 138 tests, et un rendu réel de 30 s de derja traduite (37,6 s de transcription avec medium).
+- **Retour du 24/11/2026** :
+  - en mode « langue parlée », la derja transcrite en arabe s'affichait en carrés : Segoe UI Black n'a pas l'alphabet arabe, et Pillow sans libraqm ne lie pas les lettres. Corrigé : `arabic-reshaper` + `python-bidi` (lettres liées, mots de droite à gauche, premier mot à droite) et police Tahoma Bold pour l'arabe ;
+  - les sous-titres au milieu cachaient le jeu : nouveau réglage **Position**, par défaut **sous la webcam** (juste sous le badge de la chaîne, en haut de la zone de jeu), sinon bas de l'écran ou milieu.
+- **Essai « derja écrite » (24/11/2026)** : la derja mélangée de français et d'anglais sort mal en mode « langue parlée ».
+  - Whisper de base (medium), réglages testés sur un vrai clip : arabe forcé (arabe classique inventé), arabe + exemple de phrase mixte (mots chinois et polonais, boucles), français forcé (phrase française inventée), français + exemple en arabizi (charabia).
+  - Modèles entraînés sur le tunisien, testés sur 2 clips : LinTO (`linagora/linto-asr-ar-tn-0.1`, Vosk, 4 fois plus rapide que la durée du clip) et Whisper small tunisien (`TheBiggyBang/whisper-small-tunisian-derja-ct2`, environ 2 fois plus lent que la durée du clip sur processeur). Vidéos de comparaison regardées puis supprimées.
+  - **Décision** : aucun des deux n'est assez bon. Le mode « langue parlée » est **retiré**. La derja est toujours traduite en anglais ; le français et l'anglais restent tels quels. Un ancien réglage « original » repasse en « auto ». Le rendu de l'arabe (lettres liées, police Tahoma) reste dans le code, mais il n'est plus utilisé.
+  - À revoir si un meilleur modèle tunisien sort, par exemple `oddadmix/Whisperv3-tunisian-codeswitch` (large-v3, meilleur score annoncé, licence non indiquée, seulement réaliste avec une carte NVIDIA).
+- **Reste à faire** : regarder des clips réels avec ta voix (justesse de la traduction, timing des mots).
 
 ### Sprint 7 — Liste de validation et IA
 - Après le live : liste des clips avec aperçu vidéo, raison de la détection et score.

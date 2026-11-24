@@ -49,7 +49,7 @@ class ChatMonitor:
         self._file: IO[str] | None = None
         self._client: KickChatClient | None = None
         self.detector: ChatDetector | None = None
-        self.state = "off"  # off, disabled, no_channel, connecting, connected, error
+        self.state = "off"  # off, disabled, unsupported, no_channel, connecting, connected, error
         self.channel: str | None = None
         self.error: str | None = None
         self.started_at: float | None = None
@@ -81,6 +81,9 @@ class ChatMonitor:
         self.error = None
         if not settings.chat.enabled:
             self.state = "disabled"
+            return
+        if settings.platform != "kick":
+            self.state = "unsupported"  # chat Twitch : plus tard
             return
         if not settings.kick_slug:
             self.state = "no_channel"

@@ -106,3 +106,9 @@ def test_chat_settings_validation():
         Settings.from_dict({"chat": {"sensitivity": "extrême"}})
     with pytest.raises(SettingsError):
         Settings.from_dict({"chat": {"laugh_words": ["x" * 80]}})
+
+
+async def test_chat_waits_for_twitch_support(tmp_path):
+    monitor, _ = make_monitor(Settings(clips_dir=str(tmp_path), kick_slug="bach", platform="twitch"))
+    await monitor.session_started(tmp_path, "live")
+    assert monitor.status()["state"] == "unsupported"

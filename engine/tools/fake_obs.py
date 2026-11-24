@@ -25,6 +25,8 @@ VERTICAL: dict = {"active": False, "directory": None, "started": 0.0, "saves": 0
 METER: dict = {"source": "", "thread": None, "pcm": False}
 # Fichier WAV 16 kHz mono joué comme voix du micro 20 s après le début (ex. une phrase « Pico clip »).
 VOICE_WAV = os.environ.get("PEEKO_FAKE_VOICE_WAV")
+# Vraie vidéo verticale copiée à chaque « sauvegarde » (pour tester le montage) ; sinon un faux fichier.
+REPLAY_SOURCE = os.environ.get("PEEKO_FAKE_REPLAY_SOURCE")
 AUDIO_SOURCES = [
     {"name": "Audio du bureau", "type": "wasapi_output_capture", "typeName": "Capture audio de sortie", "muted": False},
     {"name": "Mic/Aux", "type": "wasapi_input_capture", "typeName": "Capture audio d'entrée", "muted": False},
@@ -108,7 +110,12 @@ def save_vertical(send) -> None:
     """Imite le Replay Buffer : écrit un faux fichier puis envoie verticalSaved."""
     VERTICAL["saves"] += 1
     path = Path(VERTICAL["directory"]) / f"Peeko {time.strftime('%Y-%m-%d %H-%M-%S')} ({VERTICAL['saves']}).mp4"
-    path.write_bytes(b"faux clip")
+    if REPLAY_SOURCE:
+        import shutil
+
+        shutil.copyfile(REPLAY_SOURCE, path)
+    else:
+        path.write_bytes(b"faux clip")
     send({"event": "verticalSaved", "data": {"path": str(path)}})
 
 

@@ -18,6 +18,8 @@ FULLSCREEN_MODES = ("blur_fit", "center_crop")
 CAMERA_SHARE_RANGE = (0.2, 0.6)
 MAX_SOURCE_NAME = 256
 SLUG_RE = re.compile(r"^[A-Za-z0-9_-]{1,50}$")
+TWITCH_RE = re.compile(r"^[A-Za-z0-9_]{3,25}$")
+PLATFORMS = ("kick", "twitch")
 
 
 class SettingsError(ValueError):
@@ -38,6 +40,18 @@ def normalize_kick_slug(value: str) -> str:
     if not SLUG_RE.match(text):
         raise SettingsError(f"Nom de chaîne Kick invalide : « {value} »")
     return text.lower()
+
+
+def normalize_twitch_login(value: str) -> str:
+    """Accepte « heyitsbach », « twitch.tv/heyitsbach » ou l'URL complète."""
+    text = value.strip()
+    if not text:
+        return ""
+    text = re.sub(r"^(https?://)?(www\.|m\.)?twitch\.tv/", "", text, flags=re.IGNORECASE)
+    text = text.split("?")[0].split("#")[0].strip("/")
+    if not TWITCH_RE.match(text):
+        raise SettingsError(f"Nom de chaîne Twitch invalide : « {value} »")
+    return text
 
 
 def _source_name(data: dict, key: str, where: str) -> str | None:
@@ -219,6 +233,79 @@ class ChatSettings:
 THRESHOLD_RANGE = (0.5, 3.0)
 
 
+SUBTITLE_MODES = ("auto", "english")
+# « original » (derja sans traduction) a été retiré : Whisper et les modèles tunisiens testés écrivaient mal
+# la derja mélangée de français/anglais. Les anciens réglages repassent en « auto ».
+RETIRED_SUBTITLE_MODES = {"original": "auto"}
+SUBTITLE_QUALITIES = ("auto", "fast", "balanced", "best")
+SUBTITLE_POSITIONS = ("under_camera", "bottom", "middle")
+
+
+@dataclass(frozen=True)
+class SubtitleSettings:
+    """Sous-titres incrustés dans les clips montés (transcription locale avec Whisper)."""
+
+    enabled: bool = True
+    mode: str = "auto"  # auto : derja / arabe → anglais, français et anglais gardés ; english
+    quality: str = "auto"  # auto : large-v3 avec carte NVIDIA, medium sur processeur ; fast = small ; best = large-v3
+    position: str = "under_camera"  # sous le badge de la chaîne ; bottom ; middle
+
+    @classmethod
+    def from_dict(cls, data: Any) -> SubtitleSettings:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise SettingsError("Réglages des sous-titres invalides")
+        mode = data.get("mode", "auto")
+        mode = RETIRED_SUBTITLE_MODES.get(mode, mode)
+        quality = data.get("quality", "auto")
+        if mode not in SUBTITLE_MODES:
+            raise SettingsError(f"Sous-titres : langue inconnue « {mode} »")
+        if quality not in SUBTITLE_QUALITIES:
+            raise SettingsError(f"Sous-titres : qualité inconnue « {quality} »")
+        position = data.get("position", "under_camera")
+        if position not in SUBTITLE_POSITIONS:
+            raise SettingsError(f"Sous-titres : position inconnue « {position} »")
+        return cls(enabled=bool(data.get("enabled", True)), mode=mode, quality=quality, position=position)
+
+    def to_dict(self) -> dict:
+        return {"enabled": self.enabled, "mode": self.mode, "quality": self.quality, "position": self.position}
+
+
+@dataclass(frozen=True)
+class MontageSettings:
+    """Montage des clips verticaux à la fin du live."""
+
+    auto: bool = True  # monter automatiquement à la fin de chaque capture
+    before: int = 15  # secondes gardées avant un moment automatique
+    after: int = 20  # secondes gardées après
+    max_length: int = 60
+    overlay: bool = True  # badge « logo + Kick : chaîne » (ou Twitch) sous la webcam, avec le nom de la carte Chaîne
+
+    @classmethod
+    def from_dict(cls, data: Any) -> MontageSettings:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise SettingsError("Réglages du montage invalides")
+        return cls(
+            auto=bool(data.get("auto", True)),
+            before=_int_in(data, "before", 15, (5, 40), "secondes avant"),
+            after=_int_in(data, "after", 20, (5, 40), "secondes après"),
+            max_length=_int_in(data, "max_length", 60, (20, 180), "durée maximale"),
+            overlay=bool(data.get("overlay", True)),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "auto": self.auto,
+            "before": self.before,
+            "after": self.after,
+            "max_length": self.max_length,
+            "overlay": self.overlay,
+        }
+
+
 @dataclass(frozen=True)
 class VoiceSettings:
     """Commande vocale « Peeko clip » : comme le raccourci, le moment devient toujours un clip."""
@@ -267,12 +354,16 @@ class AudioSettings:
 @dataclass(frozen=True)
 class Settings:
     kick_slug: str = ""
+    platform: str = "kick"  # plateforme du live : badge des clips (logo, couleurs) et lecture du chat
+    twitch_login: str = ""
     clips_dir: str = field(default_factory=default_clips_dir)
     scenes: dict[str, SceneSettings] = field(default_factory=dict)
     capture: CaptureSettings = field(default_factory=CaptureSettings)
     chat: ChatSettings = field(default_factory=ChatSettings)
     audio: AudioSettings = field(default_factory=AudioSettings)
     voice: VoiceSettings = field(default_factory=VoiceSettings)
+    montage: MontageSettings = field(default_factory=MontageSettings)
+    subtitles: SubtitleSettings = field(default_factory=SubtitleSettings)
     # Score combiné (chat + micro) à atteindre pour garder un moment. Le raccourci et les clips Kick passent toujours.
     threshold: float = 1.0
 
@@ -281,6 +372,10 @@ class Settings:
         if not isinstance(data, dict):
             raise SettingsError("Réglages invalides")
         kick_slug = normalize_kick_slug(str(data.get("kick_slug", "")))
+        platform = data.get("platform", "kick")
+        if platform not in PLATFORMS:
+            raise SettingsError(f"Plateforme inconnue « {platform} »")
+        twitch_login = normalize_twitch_login(str(data.get("twitch_login", "")))
         clips_dir = str(data.get("clips_dir") or default_clips_dir()).strip()
         if not Path(clips_dir).is_absolute():
             raise SettingsError("Le dossier des clips doit être un chemin complet (ex. C:\\Users\\…\\Videos\\Peeko)")
@@ -292,18 +387,24 @@ class Settings:
         chat = ChatSettings.from_dict(data.get("chat"))
         audio = AudioSettings.from_dict(data.get("audio"))
         voice = VoiceSettings.from_dict(data.get("voice"))
+        montage = MontageSettings.from_dict(data.get("montage"))
+        subtitles = SubtitleSettings.from_dict(data.get("subtitles"))
         threshold = _number(data, "threshold", "Seuil") if "threshold" in data else 1.0
         low, high = THRESHOLD_RANGE
         if not low <= threshold <= high:
             raise SettingsError(f"Le seuil de déclenchement doit être entre {low} et {high}")
         return cls(
             kick_slug=kick_slug,
+            platform=platform,
+            twitch_login=twitch_login,
             clips_dir=clips_dir,
             scenes=scenes,
             capture=capture,
             chat=chat,
             audio=audio,
             voice=voice,
+            montage=montage,
+            subtitles=subtitles,
             threshold=round(threshold, 2),
         )
 
@@ -311,12 +412,16 @@ class Settings:
         return {
             "version": SETTINGS_VERSION,
             "kick_slug": self.kick_slug,
+            "platform": self.platform,
+            "twitch_login": self.twitch_login,
             "clips_dir": self.clips_dir,
             "scenes": {name: scene.to_dict() for name, scene in self.scenes.items()},
             "capture": self.capture.to_dict(),
             "chat": self.chat.to_dict(),
             "audio": self.audio.to_dict(),
             "voice": self.voice.to_dict(),
+            "montage": self.montage.to_dict(),
+            "subtitles": self.subtitles.to_dict(),
             "threshold": self.threshold,
         }
 

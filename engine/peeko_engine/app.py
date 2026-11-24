@@ -25,6 +25,7 @@ from .bridge import ObsBridge, ObsError, ObsUnavailable
 from .capture import CaptureError, CaptureManager
 from .audio_monitor import AudioMonitor
 from .chat_monitor import ChatMonitor
+from .editor import MontageManager
 from .moments import MomentJudge
 from .voice import VoiceCommand
 from .config import Settings, SettingsError, SettingsStore, normalize_kick_slug
@@ -57,6 +58,7 @@ CHAT = web.AppKey("chat", ChatMonitor)
 AUDIO = web.AppKey("audio", AudioMonitor)
 MOMENTS = web.AppKey("moments", MomentJudge)
 VOICE = web.AppKey("voice", VoiceCommand)
+MONTAGE = web.AppKey("montage", MontageManager)
 
 _dialog_lock = threading.Lock()
 
@@ -113,6 +115,7 @@ async def get_state(request: web.Request) -> web.Response:
             "audio": request.app[AUDIO].status(),
             "moments": request.app[MOMENTS].status(),
             "voice": request.app[VOICE].status(),
+            "montage": request.app[MONTAGE].status(),
         }
     )
 
@@ -226,6 +229,26 @@ async def capture_open_folder(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+async def montage_run(request: web.Request) -> web.Response:
+    montage = request.app[MONTAGE]
+    if request.app[CAPTURE].active:
+        raise CaptureError("Le montage se lance après la capture : arrête-la d'abord")
+    session = montage.latest_session()
+    if session is None:
+        raise CaptureError("Aucune capture à monter pour l'instant")
+    montage.start(session)
+    return web.json_response(montage.status())
+
+
+async def montage_open_folder(request: web.Request) -> web.Response:
+    session = request.app[MONTAGE].session
+    folder = session / "montés" if session else None
+    if folder is None or not folder.is_dir():
+        raise CaptureError("Aucun clip monté pour l'instant")
+    os.startfile(folder)  # type: ignore[attr-defined]
+    return web.json_response({"ok": True})
+
+
 # --- application ---
 
 
@@ -247,6 +270,7 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
     app[MOMENTS] = MomentJudge(app[CAPTURE], lambda: holder.value)  # avant les détecteurs (ordre des listeners)
     app[CHAT] = ChatMonitor(app[CAPTURE], app[MOMENTS], lambda: app[HTTP], lambda: holder.value)
     app[VOICE] = VoiceCommand(store.path.parent / "models", lambda: app[HTTP], lambda at: voice_clip(app, at))
+    app[MONTAGE] = MontageManager(app[CAPTURE], lambda: app[HTTP], lambda: holder.value)
     app[AUDIO] = AudioMonitor(bridge, app[CAPTURE], app[MOMENTS], lambda: holder.value, app[VOICE])
     app.cleanup_ctx.append(_http_session)
     app.add_routes(
@@ -266,6 +290,8 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
             web.post("/api/capture/stop", capture_stop),
             web.post("/api/capture/clip", capture_clip),
             web.post("/api/capture/open-folder", capture_open_folder),
+            web.post("/api/montage/run", montage_run),
+            web.post("/api/montage/open-folder", montage_open_folder),
         ]
     )
     return app

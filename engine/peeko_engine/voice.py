@@ -24,6 +24,11 @@ from pathlib import Path
 
 import aiohttp
 
+try:  # chargé dans le fil principal (voir montage.py) ; absent = commande vocale indisponible
+    import vosk
+except ImportError:  # pragma: no cover
+    vosk = None
+
 log = logging.getLogger(__name__)
 
 MODEL_NAME = "vosk-model-small-fr-0.22"
@@ -115,8 +120,8 @@ class VoiceCommand:
             log.exception("préparation de la commande vocale")
 
     def _load_model(self):
-        import vosk
-
+        if vosk is None:
+            raise RuntimeError("module vosk absent")
         vosk.SetLogLevel(-1)
         return vosk.Model(str(self.model_dir))
 
@@ -185,8 +190,6 @@ class VoiceCommand:
             pass  # processeur saturé ou morceau abîmé : on saute ce quart de seconde
 
     def _run(self, chunks: queue.Queue) -> None:
-        import vosk
-
         recognizer = vosk.KaldiRecognizer(self._model, SAMPLE_RATE, json.dumps(GRAMMAR, ensure_ascii=False))
         recognizer.SetWords(True)
         clock = AudioClock()

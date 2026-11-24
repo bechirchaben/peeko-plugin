@@ -52,6 +52,60 @@
 
     <section class="card">
       <div class="card-head">
+        <h2>Montage</h2>
+        <span class="chat-state" id="montage-state"></span>
+      </div>
+      <p class="hint" id="montage-detail">À la fin du live, chaque moment devient un clip vertical prêt à poster.</p>
+      <div class="row wrap">
+        <button type="button" id="montage-run">Monter la dernière capture</button>
+        <button type="button" class="ghost" id="montage-open" hidden>Ouvrir les clips montés</button>
+      </div>
+      <ul class="clips" id="montage-outputs"></ul>
+      <label class="check"><input type="checkbox" id="montage-auto"> Monter automatiquement à la fin du live</label>
+      <div class="row wrap">
+        <label for="montage-before">Secondes avant</label>
+        <input id="montage-before" class="num" type="number" min="5" max="40" step="1">
+        <label for="montage-after">après</label>
+        <input id="montage-after" class="num" type="number" min="5" max="40" step="1">
+      </div>
+      <label class="check"><input type="checkbox" id="montage-overlay"> Badge sous la webcam</label>
+      <p class="hint" id="montage-badge">Logo et nom de ta chaîne (carte Chaîne).</p>
+
+      <div class="card-head chat-head">
+        <h3>Sous-titres</h3>
+      </div>
+      <label class="check"><input type="checkbox" id="subtitles-enabled"> Sous-titres incrustés (mot prononcé en couleur)</label>
+      <div class="row">
+        <label for="subtitles-mode">Langue</label>
+        <select id="subtitles-mode">
+          <option value="auto">Auto : derja / arabe → anglais, français et anglais gardés</option>
+          <option value="english">Toujours en anglais</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="subtitles-position">Position</label>
+        <select id="subtitles-position">
+          <option value="under_camera">Sous la webcam (ne cache pas le jeu)</option>
+          <option value="bottom">Bas de l'écran</option>
+          <option value="middle">Milieu</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="subtitles-quality">Qualité</label>
+        <select id="subtitles-quality">
+          <option value="auto">Auto : maximale avec carte NVIDIA, sinon équilibrée</option>
+          <option value="fast">Rapide (moins précise)</option>
+          <option value="balanced">Équilibrée</option>
+          <option value="best">Maximale (lente sans carte NVIDIA)</option>
+        </select>
+      </div>
+      <p class="hint">Transcription sur ton PC avec Whisper, sans Internet. Sans carte NVIDIA, compte à peu près la durée du
+        clip en plus par clip. Un fichier .srt est aussi créé à côté de chaque clip.</p>
+      <p class="hint">Raccourci et « Peeko clip » : 10 s de plus avant le moment. Le clip s'arrête juste avant « Peeko clip ».</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
         <h2>Micro</h2>
         <span class="chat-state" id="audio-state">Arrêté</span>
       </div>
@@ -79,14 +133,33 @@
     </section>
 
     <section class="card">
-      <h2>Chaîne Kick</h2>
-      <form class="row" id="kick-form">
-        <input id="kick-slug" type="text" placeholder="kick.com/ta-chaine" autocomplete="off" spellcheck="false">
-        <button type="submit">Vérifier</button>
-      </form>
-      <div class="kick-result" id="kick-result" hidden></div>
+      <h2>Chaîne</h2>
+      <div class="row">
+        <label for="platform">Plateforme</label>
+        <select id="platform">
+          <option value="kick">Kick</option>
+          <option value="twitch">Twitch</option>
+        </select>
+      </div>
+      <div id="kick-fields">
+        <form class="row" id="kick-form">
+          <input id="kick-slug" type="text" placeholder="kick.com/ta-chaine" autocomplete="off" spellcheck="false">
+          <button type="submit">Vérifier</button>
+        </form>
+        <div class="kick-result" id="kick-result" hidden></div>
+      </div>
+      <div id="twitch-fields" hidden>
+        <form class="row" id="twitch-form">
+          <input id="twitch-login" type="text" placeholder="twitch.tv/ta-chaine" autocomplete="off" spellcheck="false">
+          <button type="submit">Enregistrer</button>
+        </form>
+        <p class="hint" id="twitch-result"></p>
+        <p class="hint">La détection dans le chat Twitch arrive plus tard : en attendant, le micro, la commande vocale
+          « Peeko clip » et le raccourci fonctionnent.</p>
+      </div>
 
-      <div class="card-head chat-head">
+      <div id="chat-section">
+      <div class="card-head chat-head" id="chat-section-head">
         <h3>Détection dans le chat</h3>
         <span class="chat-state" id="chat-state">Arrêtée</span>
       </div>
@@ -106,6 +179,7 @@
         <input id="chat-words" type="text" placeholder="ex. ya3tik, mort" spellcheck="false" autocomplete="off">
       </div>
       <p class="hint">Déjà reconnus : hhhh, ههههه, haha, mdr, ptdr, lol, xD, KEKW, 😂 🤣 💀…</p>
+      </div>
     </section>
 
     <section class="card">

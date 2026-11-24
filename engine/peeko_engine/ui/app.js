@@ -16,6 +16,9 @@ const REASON_LABELS = {
   hotkey: "raccourci", button: "bouton", chat_laugh: "rires du chat", chat_peak: "pic du chat", kick_clip: "clip Kick",
   audio: "micro", voice: "commande vocale",
 };
+const MONTAGE_STATES = {
+  idle: ["", ""], waiting: ["En attente", ""], running: ["● Montage…", "ok"], done: ["Terminé", "ok"], error: ["Erreur", "bad"],
+};
 const VOICE_STATES = {
   off: ["", ""], disabled: ["Désactivée", ""], downloading: ["Téléchargement…", ""], loading: ["Chargement…", ""],
   ready: ["Prête", "ok"], listening: ["● Écoute", "ok"], error: ["Erreur", "bad"],
@@ -25,7 +28,8 @@ const AUDIO_STATES = {
   listening: ["● Écoute", "ok"], error: ["Erreur", "bad"],
 };
 const CHAT_STATES = {
-  off: ["Arrêtée", ""], disabled: ["Désactivée", ""], no_channel: ["Chaîne Kick à renseigner", "bad"],
+  off: ["Arrêtée", ""], disabled: ["Désactivée", ""], unsupported: ["Pas encore pour Twitch", ""],
+  no_channel: ["Chaîne Kick à renseigner", "bad"],
   connecting: ["Connexion…", ""], connected: ["● Connectée", "ok"], error: ["Erreur", "bad"],
 };
 const DEFAULT_SCENE = {
@@ -47,6 +51,7 @@ const state = {
   audio: null,
   moments: null,
   voice: null,
+  montage: null,
   audioSources: null,
   captureBusy: false,
   noticeSeen: null,
@@ -125,6 +130,8 @@ function settingsPayload(overrides = {}) {
   for (const name of Object.keys(state.settings.scenes || {})) scenes[name] = sceneSettings(name);
   return {
     kick_slug: state.settings.kick_slug,
+    platform: state.settings.platform,
+    twitch_login: state.settings.twitch_login,
     clips_dir: state.settings.clips_dir,
     scenes,
     capture: state.settings.capture,
@@ -132,6 +139,8 @@ function settingsPayload(overrides = {}) {
     audio: state.settings.audio,
     threshold: state.settings.threshold,
     voice: state.settings.voice,
+    montage: state.settings.montage,
+    subtitles: state.settings.subtitles,
     ...overrides,
   };
 }
@@ -167,6 +176,7 @@ async function loadState() {
     state.audio = data.audio;
     state.moments = data.moments;
     state.voice = data.voice;
+    state.montage = data.montage;
     showCaptureNotice(data.capture?.notice);
     if (firstLoad) {
       state.settings = data.settings;
@@ -178,6 +188,7 @@ async function loadState() {
     renderAudio();
     renderMoments();
     renderVoice();
+    renderMontage();
     if (state.obs.connected && (!wasConnected || state.obs.currentScene !== state.currentScene)) {
       loadScenes();
     }
@@ -348,6 +359,47 @@ function renderVoice() {
   $("voice-detail").textContent = detail;
 }
 
+// --- montage ---
+
+function renderMontage() {
+  const montage = state.montage;
+  if (!montage) return;
+  const [label, kind] = MONTAGE_STATES[montage.state] || [montage.state, ""];
+  $("montage-state").textContent = label;
+  $("montage-state").className = `chat-state ${kind}`;
+  let detail = "À la fin du live, chaque moment devient un clip vertical prêt à poster.";
+  if (montage.state === "running") {
+    const step = montage.step === "subtitles" ? "sous-titres…" : `${Math.round(montage.progress * 100)} %`;
+    detail = `Clip ${Math.min(montage.done + 1, montage.total)} sur ${montage.total} · ${step}`;
+  } else if (montage.state === "waiting") {
+    detail = "Le montage reprendra après la capture en cours.";
+  } else if (montage.state === "done") {
+    detail = montage.total ? `${montage.total} clip(s) prêts à poster.` : "Aucun clip.";
+    if (montage.skipped) {
+      detail += ` ${montage.skipped} moment(s) ignoré(s) : moins de 6 s de vidéo enregistrée (capture arrêtée trop tôt ?).`;
+    }
+  } else if (montage.error) {
+    detail = montage.error;
+  }
+  $("montage-detail").textContent = detail;
+  $("montage-run").disabled = montage.state === "running" || Boolean(state.capture?.active);
+  $("montage-open").hidden = !(montage.outputs || []).length;
+  $("montage-outputs").replaceChildren(...(montage.outputs || []).slice(-6).reverse().map((clip) => el("li", {}, [
+    el("span", { className: "clip-name", textContent: clip.file, title: clip.path }),
+    el("span", { className: "clip-meta", textContent: `${Math.round(clip.duration)} s` }),
+  ])));
+}
+
+function montageSettingsFromForm() {
+  return {
+    ...state.settings.montage,
+    auto: $("montage-auto").checked,
+    before: Number($("montage-before").value),
+    after: Number($("montage-after").value),
+    overlay: $("montage-overlay").checked,
+  };
+}
+
 async function loadAudioSources() {
   try {
     state.audioSources = await api("/api/obs/audio-sources");
@@ -452,8 +504,24 @@ async function loadScenes() {
 
 // --- formulaire principal ---
 
+function renderPlatform() {
+  const platform = state.settings?.platform || "kick";
+  $("platform").value = platform;
+  $("kick-fields").hidden = platform !== "kick";
+  $("twitch-fields").hidden = platform !== "twitch";
+  $("chat-section").hidden = platform !== "kick"; // réglages du chat Kick seulement
+  const login = state.settings?.twitch_login;
+  $("twitch-result").textContent = login ? `✓ twitch.tv/${login}` : "Indique ta chaîne Twitch.";
+  const label = badgeLabel();
+  $("montage-badge").textContent = label
+    ? `Badge des clips : logo ${platform === "twitch" ? "Twitch" : "Kick"} + « ${label} ».`
+    : "Renseigne ta chaîne (carte Chaîne) pour afficher le badge.";
+}
+
 function fillSettingsForm() {
   $("kick-slug").value = state.settings.kick_slug || "";
+  $("twitch-login").value = state.settings.twitch_login || "";
+  renderPlatform();
   $("clips-dir").value = state.settings.clips_dir || "";
   const chat = state.settings.chat || {};
   $("chat-enabled").checked = chat.enabled !== false;
@@ -464,6 +532,16 @@ function fillSettingsForm() {
   $("audio-enabled").checked = audio.enabled !== false;
   $("audio-sensitivity").value = audio.sensitivity || "normal";
   $("voice-enabled").checked = state.settings.voice?.enabled !== false;
+  const montage = state.settings.montage || {};
+  $("montage-auto").checked = montage.auto !== false;
+  $("montage-before").value = montage.before ?? 15;
+  $("montage-after").value = montage.after ?? 20;
+  $("montage-overlay").checked = montage.overlay !== false;
+  const subtitles = state.settings.subtitles || {};
+  $("subtitles-enabled").checked = subtitles.enabled !== false;
+  $("subtitles-mode").value = subtitles.mode || "auto";
+  $("subtitles-quality").value = subtitles.quality || "auto";
+  $("subtitles-position").value = subtitles.position || "under_camera";
   loadAudioSources();
   if (state.settings.kick_slug) verifyKick(state.settings.kick_slug, false);
 }
@@ -490,6 +568,7 @@ async function verifyKick(slug, save) {
     if (save && channel.slug !== state.settings.kick_slug) {
       $("kick-slug").value = channel.slug;
       await saveSettings({ kick_slug: channel.slug }, "Chaîne Kick enregistrée");
+      renderPlatform();
     }
   } catch (err) {
     state.kickChannel = null;
@@ -819,21 +898,94 @@ function renderPreview() {
       ctx.drawImage(image, 0, (PREVIEW_H - fitH) / 2, PREVIEW_W, fitH);
     }
   }
-  drawChannelName(ctx);
+  // Même place que dans les clips montés : juste sous la webcam, sinon en haut (hors des boutons des applis).
+  drawChannelName(ctx, draft.layout === "gameplay" ? draft.camera_share + 0.012 : 0.09);
 }
 
-function drawChannelName(ctx) {
-  const name = state.kickChannel?.username || state.settings?.kick_slug;
+// Logo « K » officiel de Kick (boîte 26 × 26), comme dans les clips montés.
+const KICK_LOGO = [
+  [1, 0], [9.76711, 0], [9.76711, 5.79452], [12.589, 5.79452], [12.589, 2.82193], [15.5616, 2.82193],
+  [15.5616, 0], [24.1781, 0], [24.1781, 8.61645], [21.3561, 8.61645], [21.3561, 11.589], [18.3836, 11.589],
+  [18.3836, 14.411], [21.3561, 14.411], [21.3561, 17.3836], [24.1781, 17.3836], [24.1781, 26], [15.5616, 26],
+  [15.5616, 23.1781], [12.589, 23.1781], [12.589, 20.2055], [9.76711, 20.2055], [9.76711, 26], [1, 26],
+];
+
+// Même nom que dans les clips montés : la chaîne telle qu'elle est écrite dans la carte Chaîne.
+function badgeName() {
+  const settings = state.settings || {};
+  if (settings.montage?.overlay === false) return "";
+  return (settings.platform === "twitch" ? settings.twitch_login : settings.kick_slug) || "";
+}
+
+function badgeLabel() {
+  const name = badgeName();
+  const platform = state.settings?.platform === "twitch" ? "Twitch" : "Kick";
+  return name ? `${platform} : ${name}` : "";
+}
+
+// Logo « Glitch » officiel de Twitch (boîte 2400 × 2800), comme dans les clips montés.
+const TWITCH_OUTER = [[500, 0], [0, 500], [0, 2300], [600, 2300], [600, 2800], [1100, 2300], [1500, 2300], [2400, 1400], [2400, 0]];
+const TWITCH_INNER = [[2200, 1300], [1800, 1700], [1400, 1700], [1050, 2050], [1050, 1700], [600, 1700], [600, 200], [2200, 200]];
+const TWITCH_EYES = [
+  [[1700, 550], [1900, 550], [1900, 1150], [1700, 1150]],
+  [[1150, 550], [1350, 550], [1350, 1150], [1150, 1150]],
+];
+const BADGE_STYLES = {
+  kick: {
+    label: "Kick", background: "rgb(10 10 10 / 0.8)", prefix: "#53fc18", name: "#fff", box: [1, 0, 24.1781, 26],
+    shapes: [[KICK_LOGO, "#53fc18"]],
+  },
+  twitch: {
+    label: "Twitch", background: "rgb(145 70 255 / 0.94)", prefix: "#fff", name: "#fff", box: [0, 0, 2400, 2800],
+    shapes: [[TWITCH_OUTER, "#fff"], [TWITCH_INNER, "#9146ff"], ...TWITCH_EYES.map((eye) => [eye, "#fff"])],
+  },
+};
+
+// Badge « logo Kick + Kick : nom », dont le haut est à `top` (0 à 1) de la hauteur.
+function drawChannelName(ctx, top) {
+  const name = badgeName();
   if (!name) return;
-  ctx.font = "700 30px 'Segoe UI', sans-serif";
-  ctx.textAlign = "center";
+  const style = BADGE_STYLES[state.settings?.platform] || BADGE_STYLES.kick;
+  const size = 22; // 44 px sur 1080, à l'échelle de l'aperçu (540)
+  ctx.font = `700 ${size}px 'Segoe UI', sans-serif`;
+  const prefix = `${style.label} : `;
+  const prefixW = ctx.measureText(prefix).width;
+  const textW = prefixW + ctx.measureText(name).width;
+  const capH = size * 0.7;
+  const logoH = capH * 1.25;
+  const [boxLeft, boxTop, boxRight, boxBottom] = style.box;
+  const logoW = logoH * ((boxRight - boxLeft) / (boxBottom - boxTop));
+  const padX = size * 0.55;
+  const padY = size * 0.42;
+  const gap = size * 0.38;
+  const h = logoH + 2 * padY;
+  const w = Math.min(PREVIEW_W, padX + logoW + gap + textW + padX);
+  const x = (PREVIEW_W - w) / 2;
+  const y = Math.min(Math.max(0, PREVIEW_H * top), PREVIEW_H - h);
+  ctx.fillStyle = style.background;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, h / 2);
+  ctx.fill();
+  const scale = logoH / (boxBottom - boxTop);
+  for (const [points, color] of style.shapes) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    points.forEach(([px, py], i) => {
+      const lx = x + padX + (px - boxLeft) * scale;
+      const ly = y + padY + (py - boxTop) * scale;
+      if (i === 0) ctx.moveTo(lx, ly);
+      else ctx.lineTo(lx, ly);
+    });
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.textBaseline = "middle";
+  const textX = x + padX + logoW + gap;
+  ctx.fillStyle = style.prefix;
+  ctx.fillText(prefix, textX, y + h / 2 + 1);
+  ctx.fillStyle = style.name;
+  ctx.fillText(name, textX + prefixW, y + h / 2 + 1, w - (textX - x) - prefixW - padX);
   ctx.textBaseline = "alphabetic";
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = "rgb(0 0 0 / 0.8)";
-  ctx.strokeText(`kick.com/${name}`, PREVIEW_W / 2, PREVIEW_H - 48);
-  ctx.fillStyle = "#fff";
-  ctx.fillText(`kick.com/${name}`, PREVIEW_W / 2, PREVIEW_H - 48);
-  ctx.textAlign = "start";
 }
 
 async function saveEditor() {
@@ -855,6 +1007,19 @@ function bindEvents() {
     if (slug) verifyKick(slug, true);
   });
   $("clips-dir").addEventListener("change", (event) => saveClipsDir(event.target.value));
+  $("platform").addEventListener("change", async (event) => {
+    const platform = event.target.value;
+    const label = platform === "twitch" ? "Twitch" : "Kick";
+    if (!(await saveSettings({ platform }, `Plateforme : ${label}`))) renderPlatform();
+    else renderPlatform();
+  });
+  $("twitch-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = $("twitch-login");
+    await saveSettings({ twitch_login: input.value }, "Chaîne Twitch enregistrée");
+    input.value = state.settings.twitch_login || "";
+    renderPlatform();
+  });
   $("browse-dir").addEventListener("click", async () => {
     try {
       const { path } = await api("/api/browse-folder", { method: "POST" });
@@ -875,6 +1040,32 @@ function bindEvents() {
     $(id).addEventListener("change", () => saveSettings({ audio: audioSettingsFromForm() }, "Micro enregistré (prochaine capture)"));
   }
   $("audio-source").addEventListener("focus", loadAudioSources);
+  for (const id of ["subtitles-enabled", "subtitles-mode", "subtitles-quality", "subtitles-position"]) {
+    $(id).addEventListener("change", () => saveSettings({
+      subtitles: {
+        enabled: $("subtitles-enabled").checked,
+        mode: $("subtitles-mode").value,
+        quality: $("subtitles-quality").value,
+        position: $("subtitles-position").value,
+      },
+    }, "Sous-titres enregistrés"));
+  }
+  for (const id of ["montage-auto", "montage-before", "montage-after", "montage-overlay"]) {
+    $(id).addEventListener("change", async () => {
+      await saveSettings({ montage: montageSettingsFromForm() }, "Montage enregistré");
+      renderPlatform();
+    });
+  }
+  $("montage-run").addEventListener("click", async () => {
+    try {
+      state.montage = await api("/api/montage/run", { method: "POST" });
+      renderMontage();
+      toast("Montage lancé");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+  $("montage-open").addEventListener("click", () => api("/api/montage/open-folder", { method: "POST" }).catch((err) => toast(err.message, "error")));
   $("voice-enabled").addEventListener("change", (event) => {
     const enabled = event.target.checked;
     saveSettings({ voice: { enabled } }, enabled ? "Commande vocale activée (prochaine capture)" : "Commande vocale désactivée");
