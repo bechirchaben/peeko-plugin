@@ -27,6 +27,7 @@ from .audio_monitor import AudioMonitor
 from .chat_monitor import ChatMonitor
 from .editor import MontageManager
 from .moments import MomentJudge
+from .review import ClipReview, ReviewError
 from .voice import VoiceCommand
 from .config import Settings, SettingsError, SettingsStore, normalize_kick_slug
 from .kick import KickError, fetch_channel
@@ -59,6 +60,9 @@ AUDIO = web.AppKey("audio", AudioMonitor)
 MOMENTS = web.AppKey("moments", MomentJudge)
 VOICE = web.AppKey("voice", VoiceCommand)
 MONTAGE = web.AppKey("montage", MontageManager)
+REVIEW = web.AppKey("review", ClipReview)
+# Une balise <video> ne peut pas envoyer d'en-tête : pour la vidéo, le jeton passe dans l'adresse.
+TOKEN_IN_QUERY = {"/api/clips/video"}
 
 _dialog_lock = threading.Lock()
 
@@ -71,9 +75,10 @@ def json_error(status: int, message: str) -> web.Response:
 async def guard(request: web.Request, handler):
     if request.url.host not in LOCAL_HOSTNAMES:
         return json_error(403, "Hôte refusé")
-    if request.path.startswith("/api/") and not secrets.compare_digest(
-        request.headers.get(TOKEN_HEADER, ""), request.app[TOKEN]
-    ):
+    sent = request.headers.get(TOKEN_HEADER, "")
+    if not sent and request.path in TOKEN_IN_QUERY:
+        sent = request.query.get("token", "")
+    if request.path.startswith("/api/") and not secrets.compare_digest(sent, request.app[TOKEN]):
         return json_error(403, "Jeton Peeko manquant ou invalide")
     try:
         return await handler(request)
@@ -81,6 +86,8 @@ async def guard(request: web.Request, handler):
         return json_error(400, str(exc))
     except CaptureError as exc:
         return json_error(409, str(exc))
+    except ReviewError as exc:
+        return json_error(400, str(exc))
     except KickError as exc:
         return json_error(502, str(exc))
     except ObsUnavailable as exc:
@@ -116,6 +123,7 @@ async def get_state(request: web.Request) -> web.Response:
             "moments": request.app[MOMENTS].status(),
             "voice": request.app[VOICE].status(),
             "montage": request.app[MONTAGE].status(),
+            "review": request.app[REVIEW].status(),
         }
     )
 
@@ -249,6 +257,82 @@ async def montage_open_folder(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+# --- liste de validation ---
+
+
+async def clips_list(request: web.Request) -> web.Response:
+    review = request.app[REVIEW]
+    sessions = review.sessions()
+    name = request.query.get("session") or (sessions[0]["name"] if sessions else "")
+    return web.json_response({
+        "sessions": sessions,
+        "session": name,
+        "clips": review.clips(name) if name else [],
+        "languages": list(request.app[SETTINGS].value.titles.languages),
+    })
+
+
+async def clips_video(request: web.Request) -> web.FileResponse:
+    path = request.app[REVIEW].video(request.query.get("session", ""), request.query.get("file", ""))
+    return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
+
+async def _clip_payload(request: web.Request) -> dict:
+    try:
+        payload = await request.json()
+    except ValueError as exc:
+        raise ReviewError("Requête illisible") from exc
+    if not isinstance(payload, dict):
+        raise ReviewError("Requête illisible")
+    return payload
+
+
+async def clips_update(request: web.Request) -> web.Response:
+    payload = await _clip_payload(request)
+    clip = request.app[REVIEW].update(str(payload.get("session", "")), str(payload.get("file", "")), payload)
+    return web.json_response({"clip": clip})
+
+
+async def clips_sort(request: web.Request) -> web.Response:
+    """« Garder » (déplacé dans Validés) ou « Jeter » (supprimé définitivement) : le clip quitte la liste."""
+    payload = await _clip_payload(request)
+    review = request.app[REVIEW]
+    session, file, action = str(payload.get("session", "")), str(payload.get("file", "")), payload.get("action")
+    if action not in ("keep", "discard"):
+        raise ReviewError("Action inconnue")
+    clip = review.take(session, file)
+    loop = asyncio.get_running_loop()
+    if action == "keep":
+        target = await loop.run_in_executor(None, review.keep, session, clip)
+        result = {"kept": target.name, "folder": str(target.parent)}
+    else:
+        await loop.run_in_executor(None, review.discard, session, clip)
+        result = {"discarded": file}
+    review.forget(session, file)
+    return web.json_response(result)
+
+
+async def clips_open_validated(request: web.Request) -> web.Response:
+    os.startfile(request.app[REVIEW].validated_folder())  # type: ignore[attr-defined]
+    return web.json_response({"ok": True})
+
+
+async def clips_write(request: web.Request) -> web.Response:
+    """Demande à l'IA d'écrire (ou réécrire) les textes d'un clip, ou de tous les clips sans texte."""
+    payload = await _clip_payload(request)
+    file = payload.get("file")
+    added = request.app[REVIEW].enqueue(
+        str(payload.get("session", "")), [str(file)] if file else None, force=bool(file)
+    )
+    return web.json_response({"added": added, "review": request.app[REVIEW].status()})
+
+
+async def clips_open_folder(request: web.Request) -> web.Response:
+    folder = request.app[REVIEW].folder(request.query.get("session", ""))
+    os.startfile(folder)  # type: ignore[attr-defined]
+    return web.json_response({"ok": True})
+
+
 # --- application ---
 
 
@@ -270,7 +354,10 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
     app[MOMENTS] = MomentJudge(app[CAPTURE], lambda: holder.value)  # avant les détecteurs (ordre des listeners)
     app[CHAT] = ChatMonitor(app[CAPTURE], app[MOMENTS], lambda: app[HTTP], lambda: holder.value)
     app[VOICE] = VoiceCommand(store.path.parent / "models", lambda: app[HTTP], lambda at: voice_clip(app, at))
-    app[MONTAGE] = MontageManager(app[CAPTURE], lambda: app[HTTP], lambda: holder.value)
+    app[REVIEW] = ClipReview(app[CAPTURE], lambda: holder.value)
+    app[MONTAGE] = MontageManager(
+        app[CAPTURE], lambda: app[HTTP], lambda: holder.value, on_done=app[REVIEW].montage_done
+    )
     app[AUDIO] = AudioMonitor(bridge, app[CAPTURE], app[MOMENTS], lambda: holder.value, app[VOICE])
     app.cleanup_ctx.append(_http_session)
     app.add_routes(
@@ -292,6 +379,13 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
             web.post("/api/capture/open-folder", capture_open_folder),
             web.post("/api/montage/run", montage_run),
             web.post("/api/montage/open-folder", montage_open_folder),
+            web.get("/api/clips", clips_list),
+            web.get("/api/clips/video", clips_video),
+            web.post("/api/clips/update", clips_update),
+            web.post("/api/clips/write", clips_write),
+            web.post("/api/clips/sort", clips_sort),
+            web.post("/api/clips/open-validated", clips_open_validated),
+            web.post("/api/clips/open-folder", clips_open_folder),
         ]
     )
     return app

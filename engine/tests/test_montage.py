@@ -191,7 +191,6 @@ async def test_session_is_edited_after_capture(tmp_path):
     assert renders == [("Peeko 2026-11-23 21-00-00.mp4", pytest.approx(20.0, abs=0.3), pytest.approx(38.0, abs=0.3), "")]
     index = json.loads((tmp_path / "montés" / "montage.json").read_text(encoding="utf-8"))
     assert index["clips"][0]["reasons"] == ["chat_laugh", "hotkey"]
-    assert index["clips"][0]["status"] == "pending"
     assert capture.notices == ["Montage terminé : 1 clip(s) prêts"]
 
 

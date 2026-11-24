@@ -37,6 +37,31 @@
       <ul class="clips" id="capture-clips"></ul>
     </section>
 
+    <section class="card" id="review-card">
+      <div class="card-head">
+        <h2>Clips à valider</h2>
+        <span class="chat-state" id="review-state"></span>
+      </div>
+      <p class="hint" id="review-detail">Après le montage : regarde chaque clip, corrige le titre proposé par l'IA, puis garde-le (rangé dans
+        « Validés ») ou jette-le (supprimé).</p>
+      <div class="row wrap">
+        <button type="button" class="primary" id="review-open">Ouvrir la liste</button>
+      </div>
+      <div class="card-head chat-head">
+        <h3>Titres, descriptions et hashtags (IA)</h3>
+      </div>
+      <label class="check"><input type="checkbox" id="titles-auto"> Les écrire automatiquement après le montage</label>
+      <div class="row wrap" id="titles-languages">
+        <label>Langues</label>
+        <label class="check inline"><input type="checkbox" value="en"> Anglais</label>
+        <label class="check inline"><input type="checkbox" value="fr"> Français</label>
+        <label class="check inline"><input type="checkbox" value="es"> Espagnol</label>
+        <label class="check inline"><input type="checkbox" value="ar"> Arabe</label>
+      </div>
+      <p class="hint">IA locale (Qwen3 4B) : rien ne quitte ton PC. Premier usage : téléchargement d'environ 4 Go.
+        Sans carte NVIDIA, compte 1 à 2 minutes par clip. Le titre principal est dans la première langue cochée.</p>
+    </section>
+
     <section class="card">
       <h2>Moments forts</h2>
       <p class="hint">Le chat et le micro donnent chacun un score. Un moment devient un clip quand leur total atteint le seuil.
@@ -250,6 +275,25 @@
       <button type="button" class="ghost" id="editor-cancel">Annuler</button>
       <button type="button" class="primary" id="editor-save">Valider</button>
     </div>
+  </section>
+
+  <section id="review" class="editor" hidden>
+    <div class="card-head">
+      <button type="button" class="ghost" id="review-back">← Retour</button>
+      <h2>Clips à valider</h2>
+    </div>
+    <div class="row wrap">
+      <label for="review-session">Live</label>
+      <select id="review-session"></select>
+    </div>
+    <div class="row wrap">
+      <button type="button" id="review-write-all">✨ Écrire les textes manquants</button>
+      <button type="button" class="ghost" id="review-validated">Ouvrir les clips validés</button>
+      <button type="button" class="ghost" id="review-folder">Dossier du live</button>
+      <span class="chat-state" id="review-progress"></span>
+    </div>
+    <p class="hint" id="review-summary"></p>
+    <ul class="review-list" id="review-list"></ul>
   </section>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

@@ -272,6 +272,35 @@ class SubtitleSettings:
         return {"enabled": self.enabled, "mode": self.mode, "quality": self.quality, "position": self.position}
 
 
+TITLE_LANGUAGES = ("en", "fr", "es", "ar")
+
+
+@dataclass(frozen=True)
+class TitleSettings:
+    """Titres, descriptions et hashtags proposés par l'IA locale (liste de validation)."""
+
+    auto: bool = True  # écrire les textes juste après le montage
+    languages: tuple[str, ...] = TITLE_LANGUAGES  # le titre principal est dans la première langue
+
+    @classmethod
+    def from_dict(cls, data: Any) -> TitleSettings:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise SettingsError("Réglages des titres invalides")
+        raw = data.get("languages", list(TITLE_LANGUAGES))
+        if not isinstance(raw, list) or not raw:
+            raise SettingsError("Titres : choisis au moins une langue")
+        unknown = [lang for lang in raw if lang not in TITLE_LANGUAGES]
+        if unknown:
+            raise SettingsError(f"Titres : langue inconnue « {unknown[0]} »")
+        languages = tuple(dict.fromkeys(raw))  # sans doublon, dans l'ordre choisi
+        return cls(auto=bool(data.get("auto", True)), languages=languages)
+
+    def to_dict(self) -> dict:
+        return {"auto": self.auto, "languages": list(self.languages)}
+
+
 @dataclass(frozen=True)
 class MontageSettings:
     """Montage des clips verticaux à la fin du live."""
@@ -364,6 +393,7 @@ class Settings:
     voice: VoiceSettings = field(default_factory=VoiceSettings)
     montage: MontageSettings = field(default_factory=MontageSettings)
     subtitles: SubtitleSettings = field(default_factory=SubtitleSettings)
+    titles: TitleSettings = field(default_factory=TitleSettings)
     # Score combiné (chat + micro) à atteindre pour garder un moment. Le raccourci et les clips Kick passent toujours.
     threshold: float = 1.0
 
@@ -389,6 +419,7 @@ class Settings:
         voice = VoiceSettings.from_dict(data.get("voice"))
         montage = MontageSettings.from_dict(data.get("montage"))
         subtitles = SubtitleSettings.from_dict(data.get("subtitles"))
+        titles = TitleSettings.from_dict(data.get("titles"))
         threshold = _number(data, "threshold", "Seuil") if "threshold" in data else 1.0
         low, high = THRESHOLD_RANGE
         if not low <= threshold <= high:
@@ -405,6 +436,7 @@ class Settings:
             voice=voice,
             montage=montage,
             subtitles=subtitles,
+            titles=titles,
             threshold=round(threshold, 2),
         )
 
@@ -422,6 +454,7 @@ class Settings:
             "voice": self.voice.to_dict(),
             "montage": self.montage.to_dict(),
             "subtitles": self.subtitles.to_dict(),
+            "titles": self.titles.to_dict(),
             "threshold": self.threshold,
         }
 

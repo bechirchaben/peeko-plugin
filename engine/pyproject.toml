@@ -14,7 +14,10 @@ dependencies = ["aiohttp>=3.10",
     "pillow>=10",
     "faster-whisper>=1.1",
     "arabic-reshaper>=3",
-    "python-bidi>=0.4"]
+    "python-bidi>=0.4",
+    "ctranslate2>=4.5",
+    "tokenizers>=0.20",
+    "huggingface-hub>=0.25"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-aiohttp>=1.0"]

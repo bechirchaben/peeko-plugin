@@ -280,6 +280,28 @@ Ce qu'on a appris sur Whisper et la derja tunisienne (faster-whisper 1.2.1, `lar
 - Titres et hashtags générés par un LLM local (Ollama), à partir des sous-titres.
 - ✅ Fini quand : le streamer trie ses clips en quelques minutes.
 
+#### Avancement du Sprint 7 (code écrit, essayé sur une copie de tes clips de test)
+- **Choix de l'IA (24/11/2026)** : pas d'Ollama, qui demandait une installation à part sur chaque PC. Peeko utilise **Qwen3 4B Instruct 2507** (licence Apache-2.0), converti pour CTranslate2 (`jncraton/Qwen3-4B-Instruct-2507-ct2-int8`). C'est le moteur déjà utilisé par Whisper : rien à installer. Le modèle (4 Go) se télécharge une fois dans le cache Hugging Face, puis tout marche sans Internet.
+- **Vitesse mesurée sur ton Ryzen 7 5800H** : environ 2,4 mots-jetons par seconde, soit **1 min 40 s par clip** pour 4 langues. Elle est la même avec 8 ou 16 cœurs. Avec une carte NVIDIA, ce sera quelques secondes.
+- **Langues** (ton choix) : anglais, français, espagnol et arabe, à cocher dans la carte « Clips à valider ». Pour chaque langue, un titre et une description ; les hashtags sont communs. Le titre principal est dans la première langue cochée.
+- **Prompt** : l'IA écrit à partir des sous-titres du clip, avec l'ambiance (rires du chat, cri au micro…). Elle ne doit parler ni du bouton, ni du chat, ni du nom de la chaîne, et ne pas inventer le nom du jeu. Le hashtag de la chaîne est ajouté. La réponse est lue en JSON ; si elle est cassée, il y a un second essai, plus sage.
+- **File d'attente** (`review.py`) :
+  - à la fin du montage, les textes des nouveaux clips sont écrits automatiquement (option) ;
+  - l'écriture attend la fin du live et libère la mémoire (environ 4 Go) une fois finie ;
+  - « ✨ Réécrire » relance un seul clip, « Écrire les textes manquants » relance toute la session.
+- **Liste de validation** (bouton « Ouvrir la liste ») :
+  - choix du live ;
+  - pour chaque clip : aperçu vidéo, durée, raison de la détection, ce qui est dit, onglets EN / FR / ES / AR (l'arabe s'écrit de droite à gauche), titre, description et hashtags modifiables ;
+  - **✓ Garder** (ta demande du 24/11) : la vidéo, ses sous-titres et un `.json` de ses textes vont dans le dossier **`Validés`**, à la racine du dossier des clips. Le nom commence par celui du live, et un nom déjà pris n'est jamais écrasé. Le clip quitte la liste. Le Sprint 8 publiera ce qui est dans `Validés` ;
+  - **✗ Jeter** : il faut un deuxième clic (« Supprimer définitivement ? », 4 s pour confirmer). La vidéo et ses sous-titres sont supprimés pour de bon et le clip quitte la liste ;
+  - le lecteur vidéo est fermé avant le tri, et Windows a quelques secondes pour libérer un fichier encore ouvert ;
+  - on ne peut pas trier un clip pendant que l'IA écrit ses textes ;
+  - un live entièrement trié disparaît de la liste.
+- **Stockage** : les clips à trier sont dans `montés/montage.json` (`titles`, `descriptions`, `hashtags`, `texts`) ; les clips déjà triés sont listés dans `removed`. Si le montage repasse sur la session, il garde les textes et ne remet pas les clips déjà triés.
+- **Sécurité** : la vidéo d'aperçu est servie par `/api/clips/video`, avec le jeton dans l'adresse (une balise `<video>` ne peut pas envoyer d'en-tête). Les noms de session et de fichier sont vérifiés et ne peuvent pas sortir du dossier des clips.
+- **Testé** : 155 tests, et un vrai essai dans le navigateur. Garder a marché pendant que la vidéo jouait ; Jeter a marché avec la double confirmation. Exemple sur ton clip « bouton » : « Testing base features, walking through levels 🎮 », traduit en FR / ES / AR, avec 8 hashtags.
+- **Reste à faire** : essayer dans OBS après un vrai live ; juger la qualité des titres ; décider si 1 min 40 s par clip sans carte NVIDIA est acceptable.
+
 ### Sprint 8 — Publication programmée
 Résultats de l'étude du Sprint 0. Ce sont des sources web à confirmer par un vrai test au début du sprint.
 

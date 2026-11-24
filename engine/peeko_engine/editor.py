@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from collections.abc import Callable
@@ -15,6 +14,7 @@ import aiohttp
 from .capture import CaptureManager
 from .config import Settings
 from .montage import REASON_LABELS, badge_label, badge_top, plan_clips, probe_duration, read_info, render_clip
+from .review import keep_user_fields, write_index
 from .subtitles import Transcriber, Transcript, extract_audio, group_captions, model_for, shift, to_srt
 
 log = logging.getLogger(__name__)
@@ -30,12 +30,14 @@ class MontageManager:
         settings: Callable[[], Settings],
         render: Callable[..., dict] = render_clip,
         transcriber: Transcriber | None = None,
+        on_done: Callable[[Path], None] | None = None,
     ):
         self._capture = capture
         self._http = http
         self._settings = settings
         self._render = render
         self._transcriber = transcriber if transcriber is not None else Transcriber()
+        self._on_done = on_done  # liste de validation : écrire les titres des nouveaux clips
         self.step = ""  # "subtitles" ou "render" pendant le montage d'un clip
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
@@ -168,7 +170,6 @@ class MontageManager:
                 "overlay": badge_label(badge_name, platform),
                 "encoder": rendered.get("encoder"),
                 "subtitles": transcript.to_dict() if transcript else None,
-                "status": "pending",  # liste de validation (Sprint 7) : pending, accepted, rejected
             }
             results.append(entry)
             self.outputs.append({k: entry[k] for k in ("file", "path", "duration", "reasons")})
@@ -179,6 +180,8 @@ class MontageManager:
         log.info("montage terminé : %d clip(s) dans %s", len(results), out_dir)
         if results:
             self._capture.notify(f"Montage terminé : {len(results)} clip(s) prêts")
+            if self._on_done is not None:
+                self._on_done(session)
         elif skipped:
             self._capture.notify(
                 f"Montage : {len(skipped)} moment(s) sans assez de vidéo (moins de 6 s enregistrées)", "error"
@@ -218,7 +221,5 @@ class MontageManager:
 
     @staticmethod
     def _write_index(out_dir: Path, clips: list[dict]) -> None:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "montage.json").write_text(
-            json.dumps({"clips": clips}, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        # Garde les choix et textes de la liste de validation (clip déjà validé, titre corrigé…)
+        write_index(out_dir, keep_user_fields(out_dir, clips))

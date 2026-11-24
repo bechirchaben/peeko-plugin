@@ -52,6 +52,8 @@ const state = {
   moments: null,
   voice: null,
   montage: null,
+  review: null,
+  reviewView: null,
   audioSources: null,
   captureBusy: false,
   noticeSeen: null,
@@ -141,6 +143,7 @@ function settingsPayload(overrides = {}) {
     voice: state.settings.voice,
     montage: state.settings.montage,
     subtitles: state.settings.subtitles,
+    titles: state.settings.titles,
     ...overrides,
   };
 }
@@ -177,6 +180,7 @@ async function loadState() {
     state.moments = data.moments;
     state.voice = data.voice;
     state.montage = data.montage;
+    state.review = data.review;
     showCaptureNotice(data.capture?.notice);
     if (firstLoad) {
       state.settings = data.settings;
@@ -189,6 +193,7 @@ async function loadState() {
     renderMoments();
     renderVoice();
     renderMontage();
+    renderReviewCard();
     if (state.obs.connected && (!wasConnected || state.obs.currentScene !== state.currentScene)) {
       loadScenes();
     }
@@ -542,6 +547,7 @@ function fillSettingsForm() {
   $("subtitles-mode").value = subtitles.mode || "auto";
   $("subtitles-quality").value = subtitles.quality || "auto";
   $("subtitles-position").value = subtitles.position || "under_camera";
+  fillTitleSettings();
   loadAudioSources();
   if (state.settings.kick_slug) verifyKick(state.settings.kick_slug, false);
 }
@@ -998,6 +1004,300 @@ async function saveEditor() {
   if (ok) closeEditor();
 }
 
+// --- liste de validation ---
+
+const LANGUAGE_LABELS = { en: "EN", fr: "FR", es: "ES", ar: "AR" };
+const REVIEW_STATES = {
+  idle: ["", ""], waiting: ["En attente de la fin du live", ""], downloading: ["Téléchargement de l'IA…", ""],
+  loading: ["Chargement de l'IA…", ""], writing: ["✨ Écriture…", "ok"],
+};
+const TEXT_STATES = {
+  none: "Pas encore de texte", queued: "En file d'attente…", writing: "✨ L'IA écrit…", done: "", error: "Erreur de l'IA",
+};
+
+function renderReviewCard() {
+  const review = state.review;
+  if (!review) return;
+  const [label, kind] = REVIEW_STATES[review.state] || [review.state, ""];
+  $("review-state").textContent = review.queue && review.state !== "writing" ? `${label} (${review.queue})` : label;
+  $("review-state").className = `chat-state ${kind}`;
+  if (review.error) $("review-detail").textContent = review.error;
+  if (!review.available) $("review-detail").textContent = "L'IA des titres n'est pas installée dans ce moteur.";
+  if (state.reviewView) {
+    const busy = review.state === "writing" || review.queue;
+    $("review-progress").textContent = busy
+      ? `${review.state === "writing" ? "L'IA écrit" : label}${review.queue ? ` · ${review.queue} en attente` : ""}`
+      : "";
+    $("review-progress").className = `chat-state ${busy ? "ok" : ""}`;
+  }
+}
+
+function fillTitleSettings() {
+  const titles = state.settings.titles || { auto: true, languages: ["en", "fr", "es", "ar"] };
+  $("titles-auto").checked = titles.auto !== false;
+  for (const box of $("titles-languages").querySelectorAll("input")) {
+    box.checked = titles.languages.includes(box.value);
+  }
+}
+
+async function saveTitleSettings() {
+  const boxes = [...$("titles-languages").querySelectorAll("input")];
+  const previous = state.settings.titles?.languages || [];
+  // on garde l'ordre déjà choisi (la 1re langue = titre principal), les nouvelles à la fin
+  const checked = boxes.filter((b) => b.checked).map((b) => b.value);
+  const languages = [...previous.filter((l) => checked.includes(l)), ...checked.filter((l) => !previous.includes(l))];
+  if (!languages.length) {
+    toast("Garde au moins une langue", "error");
+    fillTitleSettings();
+    return;
+  }
+  await saveSettings({ titles: { auto: $("titles-auto").checked, languages } }, "Titres enregistrés");
+}
+
+function videoUrl(session, file) {
+  const query = new URLSearchParams({ session, file, token });
+  return `/api/clips/video?${query}`;
+}
+
+async function openReview(session) {
+  state.reviewView = { session: session || "", clips: [], languages: [], tabs: {} };
+  $("main-view").hidden = true;
+  $("review").hidden = false;
+  window.scrollTo(0, 0);
+  await loadReview(true);
+}
+
+function closeReview() {
+  for (const video of $("review-list").querySelectorAll("video")) video.pause();
+  state.reviewView = null;
+  $("review").hidden = true;
+  $("main-view").hidden = false;
+}
+
+async function loadReview(full = false) {
+  const view = state.reviewView;
+  if (!view) return;
+  try {
+    const query = view.session ? `?${new URLSearchParams({ session: view.session })}` : "";
+    const data = await api(`/api/clips${query}`);
+    if (state.reviewView !== view) return;
+    view.session = data.session;
+    view.languages = data.languages;
+    $("review-session").replaceChildren(...data.sessions.map((s) => el("option", {
+      value: s.name, textContent: `${s.name} · ${s.clips} clip(s) à trier`,
+    })));
+    $("review-session").value = data.session;
+    const previous = new Map(view.clips.map((c) => [c.file, c]));
+    view.clips = data.clips;
+    renderReviewSummary();
+    if (full || data.clips.length !== previous.size) {
+      $("review-list").replaceChildren(...data.clips.map(reviewItem));
+      if (!data.clips.length) {
+        $("review-list").replaceChildren(el("li", { className: "empty", textContent: "Aucun clip monté pour l'instant." }));
+      }
+      return;
+    }
+    // Mise à jour douce : on ne touche pas au clip en cours de modification ni aux vidéos qui jouent
+    for (const clip of data.clips) {
+      const old = previous.get(clip.file);
+      const node = $("review-list").querySelector(`[data-file="${CSS.escape(clip.file)}"]`);
+      if (!node || !old) continue;
+      if (JSON.stringify(old.texts) === JSON.stringify(clip.texts)) continue;
+      const editing = document.activeElement?.matches?.("input, textarea") && node.contains(document.activeElement);
+      if (editing) continue;
+      const video = node.querySelector("video");
+      const fresh = reviewItem(clip);
+      if (video) fresh.querySelector("video")?.replaceWith(video);
+      node.replaceWith(fresh);
+    }
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+function renderReviewSummary() {
+  const count = state.reviewView.clips.length;
+  $("review-summary").textContent = count
+    ? `${count} clip(s) à trier. Corrige les textes avant de garder : « Garder » range le clip dans le dossier `
+      + "Validés (il sera publié au Sprint 8), « Jeter » le supprime définitivement."
+    : "";
+}
+
+function reviewItem(clip) {
+  const view = state.reviewView;
+  const languages = view.languages.length ? view.languages : Object.keys(clip.titles);
+  const tab = view.tabs[clip.file] && languages.includes(view.tabs[clip.file]) ? view.tabs[clip.file] : languages[0];
+  const media = clip.exists
+    ? el("video", { src: videoUrl(view.session, clip.file), controls: true, preload: "metadata", playsInline: true })
+    : el("div", { className: "missing", textContent: "Fichier déplacé ou supprimé" });
+
+  const reasons = (clip.reasons || []).map((r) => el("span", { className: "chip", textContent: REASON_LABELS[r] || r }));
+  const transcript = clip.subtitles?.text
+    ? el("p", { className: "transcript", textContent: clip.subtitles.text, title: "Ce qui est dit (sous-titres)", dir: "auto" })
+    : null;
+
+  const tabs = el("div", { className: "lang-tabs" }, languages.map((lang) => el("button", {
+    type: "button",
+    className: lang === tab ? "active" : "",
+    textContent: LANGUAGE_LABELS[lang] || lang,
+    title: lang === languages[0] ? "Langue du titre principal" : "",
+    onclick: () => {
+      view.tabs[clip.file] = lang;
+      const node = $("review-list").querySelector(`[data-file="${CSS.escape(clip.file)}"]`);
+      const video = node.querySelector("video");
+      const fresh = reviewItem(view.clips.find((c) => c.file === clip.file) || clip);
+      if (video) fresh.querySelector("video")?.replaceWith(video);
+      node.replaceWith(fresh);
+    },
+  })));
+  const rtl = tab === "ar" ? "rtl" : "ltr";
+  const title = el("input", { type: "text", value: clip.titles[tab] || "", placeholder: "Titre", maxLength: 70, dir: rtl });
+  const description = el("textarea", { value: clip.descriptions[tab] || "", placeholder: "Description", maxLength: 220, dir: rtl, rows: 2 });
+  const hashtags = el("input", {
+    type: "text", value: (clip.hashtags || []).join(" "), placeholder: "#hashtags", spellcheck: false,
+  });
+  title.addEventListener("change", () => saveClip(clip.file, { titles: { ...currentClip(clip.file).titles, [tab]: title.value } }));
+  description.addEventListener("change", () => saveClip(clip.file, {
+    descriptions: { ...currentClip(clip.file).descriptions, [tab]: description.value },
+  }));
+  hashtags.addEventListener("change", () => saveClip(clip.file, { hashtags: hashtags.value }));
+
+  const textState = clip.texts?.state || "none";
+  const stateLine = el("span", {
+    className: `texts-state ${textState === "error" ? "bad" : ""}`,
+    textContent: TEXT_STATES[textState] ?? "",
+    title: clip.texts?.error || "",
+  });
+  const busy = textState === "queued" || textState === "writing";
+  const actions = el("div", { className: "review-actions" }, [
+    el("button", {
+      type: "button", className: "keep", textContent: "✓ Garder", disabled: textState === "writing",
+      title: "Range le clip et ses textes dans le dossier Validés",
+      onclick: (event) => sortClip(clip.file, "keep", event.currentTarget),
+    }),
+    el("button", {
+      type: "button", className: "drop", textContent: "✗ Jeter", disabled: textState === "writing",
+      title: "Supprime définitivement la vidéo",
+      onclick: (event) => confirmDiscard(clip.file, event.currentTarget),
+    }),
+    el("button", {
+      type: "button", className: "ghost", disabled: busy,
+      textContent: Object.keys(clip.titles).length ? "✨ Réécrire" : "✨ Écrire",
+      onclick: () => writeTexts(clip.file),
+    }),
+    stateLine,
+  ]);
+
+  const item = el("li", { className: "review-item" }, [
+    media,
+    el("div", { className: "review-body" }, [
+      el("div", { className: "review-head" }, [
+        el("span", { className: "name", textContent: clip.file, title: clip.path }),
+        el("span", { className: "chip", textContent: `${Math.round(clip.duration)} s` }),
+        ...reasons,
+      ]),
+      transcript,
+      tabs,
+      title,
+      description,
+      hashtags,
+      actions,
+    ]),
+  ]);
+  item.dataset.file = clip.file;
+  return item;
+}
+
+function currentClip(file) {
+  return state.reviewView?.clips.find((c) => c.file === file) || { titles: {}, descriptions: {} };
+}
+
+async function saveClip(file, changes, rerender = false) {
+  const view = state.reviewView;
+  if (!view) return;
+  try {
+    const { clip } = await api("/api/clips/update", {
+      method: "POST", body: JSON.stringify({ session: view.session, file, ...changes }),
+    });
+    const index = view.clips.findIndex((c) => c.file === file);
+    if (index >= 0) view.clips[index] = clip;
+    renderReviewSummary();
+    if (rerender) {
+      const node = $("review-list").querySelector(`[data-file="${CSS.escape(file)}"]`);
+      const video = node?.querySelector("video");
+      const fresh = reviewItem(clip);
+      if (video) fresh.querySelector("video")?.replaceWith(video);
+      node?.replaceWith(fresh);
+    }
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+function itemNode(file) {
+  return $("review-list").querySelector(`[data-file="${CSS.escape(file)}"]`);
+}
+
+function confirmDiscard(file, button) {
+  // Suppression définitive : un 2e clic dans les 4 secondes confirme
+  if (button.dataset.armed) {
+    sortClip(file, "discard", button);
+    return;
+  }
+  button.dataset.armed = "1";
+  button.classList.add("on");
+  button.textContent = "Supprimer définitivement ?";
+  setTimeout(() => {
+    if (!button.isConnected) return;
+    delete button.dataset.armed;
+    button.classList.remove("on");
+    button.textContent = "✗ Jeter";
+  }, 4000);
+}
+
+async function sortClip(file, action, button) {
+  const view = state.reviewView;
+  if (!view) return;
+  const node = itemNode(file);
+  // Windows ne déplace pas un fichier ouvert : on libère d'abord le lecteur vidéo
+  const video = node?.querySelector("video");
+  if (video) {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  }
+  for (const b of node?.querySelectorAll("button") || []) b.disabled = true;
+  try {
+    const result = await api("/api/clips/sort", {
+      method: "POST", body: JSON.stringify({ session: view.session, file, action }),
+    });
+    view.clips = view.clips.filter((c) => c.file !== file);
+    node?.remove();
+    renderReviewSummary();
+    if (!view.clips.length) await loadReview(true);
+    toast(action === "keep" ? `Gardé : rangé dans Validés (${result.kept})` : "Clip supprimé");
+  } catch (err) {
+    toast(err.message, "error");
+    if (state.reviewView === view) await loadReview(true);  // remet le lecteur et les boutons
+  }
+}
+
+async function writeTexts(file) {
+  const view = state.reviewView;
+  if (!view) return;
+  try {
+    const data = await api("/api/clips/write", {
+      method: "POST", body: JSON.stringify(file ? { session: view.session, file } : { session: view.session }),
+    });
+    state.review = data.review;
+    renderReviewCard();
+    toast(data.added ? `${data.added} clip(s) envoyé(s) à l'IA` : "Tous les clips ont déjà leurs textes");
+    await loadReview();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
 // --- branchements ---
 
 function bindEvents() {
@@ -1065,6 +1365,17 @@ function bindEvents() {
       toast(err.message, "error");
     }
   });
+  $("review-open").addEventListener("click", () => openReview());
+  $("review-back").addEventListener("click", closeReview);
+  $("review-session").addEventListener("change", (event) => openReview(event.target.value));
+  $("review-write-all").addEventListener("click", () => writeTexts(null));
+  $("review-validated").addEventListener("click", () => api("/api/clips/open-validated", { method: "POST" }).catch((err) => toast(err.message, "error")));
+  $("review-folder").addEventListener("click", () => {
+    const query = new URLSearchParams({ session: state.reviewView?.session || "" });
+    api(`/api/clips/open-folder?${query}`, { method: "POST" }).catch((err) => toast(err.message, "error"));
+  });
+  $("titles-auto").addEventListener("change", saveTitleSettings);
+  for (const box of $("titles-languages").querySelectorAll("input")) box.addEventListener("change", saveTitleSettings);
   $("montage-open").addEventListener("click", () => api("/api/montage/open-folder", { method: "POST" }).catch((err) => toast(err.message, "error")));
   $("voice-enabled").addEventListener("change", (event) => {
     const enabled = event.target.checked;
@@ -1109,3 +1420,5 @@ bindEvents();
 loadState();
 setInterval(loadState, STATE_POLL_MS);
 setInterval(() => { if (!state.editor) loadScenes(); }, SCENES_POLL_MS);
+// Liste ouverte : on suit l'écriture des textes par l'IA (sans recharger les vidéos)
+setInterval(() => { if (state.reviewView && (state.review?.state !== "idle" || state.review?.queue)) loadReview(); }, 3000);
