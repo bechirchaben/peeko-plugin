@@ -272,6 +272,39 @@ class SubtitleSettings:
         return {"enabled": self.enabled, "mode": self.mode, "quality": self.quality, "position": self.position}
 
 
+SLOT_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+@dataclass(frozen=True)
+class PublishSettings:
+    """Créneaux quotidiens proposés par « Programmer au prochain créneau » (heure locale)."""
+
+    slots: tuple[str, ...] = ("18:00",)
+
+    @classmethod
+    def from_dict(cls, data: Any) -> PublishSettings:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise SettingsError("Réglages de publication invalides")
+        raw = data.get("slots", ["18:00"])
+        if not isinstance(raw, list) or not raw or len(raw) > 12:
+            raise SettingsError("Publication : indique de 1 à 12 créneaux")
+        slots = []
+        for slot in raw:
+            value = str(slot).strip()
+            if len(value) == 4:
+                value = "0" + value  # « 9:30 » → « 09:30 »
+            if not SLOT_RE.match(value):
+                raise SettingsError(f"Publication : créneau invalide « {slot} » (format 18:00)")
+            if value not in slots:
+                slots.append(value)
+        return cls(slots=tuple(sorted(slots)))
+
+    def to_dict(self) -> dict:
+        return {"slots": list(self.slots)}
+
+
 TITLE_LANGUAGES = ("en", "fr", "es", "ar")
 
 
@@ -394,6 +427,8 @@ class Settings:
     montage: MontageSettings = field(default_factory=MontageSettings)
     subtitles: SubtitleSettings = field(default_factory=SubtitleSettings)
     titles: TitleSettings = field(default_factory=TitleSettings)
+    publish: PublishSettings = field(default_factory=PublishSettings)
+    language: str = "auto"  # interface : auto (langue de Windows), fr, en
     # Score combiné (chat + micro) à atteindre pour garder un moment. Le raccourci et les clips Kick passent toujours.
     threshold: float = 1.0
 
@@ -420,6 +455,10 @@ class Settings:
         montage = MontageSettings.from_dict(data.get("montage"))
         subtitles = SubtitleSettings.from_dict(data.get("subtitles"))
         titles = TitleSettings.from_dict(data.get("titles"))
+        publish = PublishSettings.from_dict(data.get("publish"))
+        language = data.get("language", "auto")
+        if language not in ("auto", "fr", "en"):
+            raise SettingsError(f"Langue de l'interface inconnue « {language} »")
         threshold = _number(data, "threshold", "Seuil") if "threshold" in data else 1.0
         low, high = THRESHOLD_RANGE
         if not low <= threshold <= high:
@@ -437,6 +476,8 @@ class Settings:
             montage=montage,
             subtitles=subtitles,
             titles=titles,
+            publish=publish,
+            language=language,
             threshold=round(threshold, 2),
         )
 
@@ -455,6 +496,8 @@ class Settings:
             "montage": self.montage.to_dict(),
             "subtitles": self.subtitles.to_dict(),
             "titles": self.titles.to_dict(),
+            "publish": self.publish.to_dict(),
+            "language": self.language,
             "threshold": self.threshold,
         }
 

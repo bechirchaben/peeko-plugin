@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Peeko – Connecting Instagram…</title>
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <main>
+    <h1>Connecting Instagram…</h1>
+    <p id="message">Returning to Peeko on this computer.</p>
+  </main>
+  <script>
+    // Meta renvoie ici (page HTTPS) avec le résultat dans le fragment (#…), jamais envoyé à un serveur.
+    // On le transmet tel quel à Peeko sur ce PC : http://127.0.0.1:<port>/oauth/instagram/done#…
+    // Le port vient du « state » (« 48620.xxxx ») créé par Peeko. Aucune autre destination n'est possible.
+    (function () {
+      const fragment = location.hash.slice(1);
+      const query = new URLSearchParams(location.search);
+      const params = new URLSearchParams(fragment || location.search.slice(1));
+      const state = params.get("state") || query.get("state") || "";
+      const port = Number(state.split(".")[0]);
+      const message = document.getElementById("message");
+      history.replaceState(null, "", location.pathname);
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+        message.textContent = "This page must be opened from Peeko. Go back to OBS and click Connect again.";
+        return;
+      }
+      if (!fragment && query.get("error")) {
+        params.set("error", query.get("error"));
+        params.set("error_description", query.get("error_description") || query.get("error_reason") || "");
+      }
+      location.replace("http://127.0.0.1:" + port + "/oauth/instagram/done#" + params.toString());
+    })();
+  </script>
+</body>
+</html>

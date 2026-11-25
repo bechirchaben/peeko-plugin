@@ -1,0 +1,7 @@
+name = "peeko-relay"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# Secrets (jamais dans ce fichier) :
+#   npx wrangler secret put TIKTOK_CLIENT_KEY
+#   npx wrangler secret put TIKTOK_CLIENT_SECRET

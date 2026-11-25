@@ -1,6 +1,9 @@
 // Interface de l'onglet Peeko (servie par le moteur local).
 
+import { locale, resolveLanguage, setLanguage } from "./i18n.js";
+
 const TOKEN_KEY = "peeko-token";
+const LANGUAGE_KEY = "peeko-language";
 const STATE_POLL_MS = 2000;
 const SCENES_POLL_MS = 5000;
 const SCENE_SHOT_WIDTH = 1280;
@@ -54,6 +57,9 @@ const state = {
   montage: null,
   review: null,
   reviewView: null,
+  publish: null,
+  publishData: null,
+  publishView: null,
   audioSources: null,
   captureBusy: false,
   noticeSeen: null,
@@ -144,6 +150,8 @@ function settingsPayload(overrides = {}) {
     montage: state.settings.montage,
     subtitles: state.settings.subtitles,
     titles: state.settings.titles,
+    publish: state.settings.publish,
+    language: state.settings.language,
     ...overrides,
   };
 }
@@ -181,10 +189,13 @@ async function loadState() {
     state.voice = data.voice;
     state.montage = data.montage;
     state.review = data.review;
+    state.publish = data.publish;
     showCaptureNotice(data.capture?.notice);
     if (firstLoad) {
       state.settings = data.settings;
+      applyLanguage(data.settings.language || "auto");
       fillSettingsForm();
+      loadPublish();
     }
     renderPills();
     renderCapture();
@@ -194,6 +205,8 @@ async function loadState() {
     renderVoice();
     renderMontage();
     renderReviewCard();
+    renderPublishCard();
+    if (state.publishView && (data.publish?.queue?.current || data.publish?.queue?.scheduled)) loadPublish();
     if (state.obs.connected && (!wasConnected || state.obs.currentScene !== state.currentScene)) {
       loadScenes();
     }
@@ -221,7 +234,7 @@ function renderPills(error) {
 // --- capture verticale ---
 
 function formatClock(seconds) {
-  return new Date(seconds * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return new Date(seconds * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 }
 
 function captureDetail(capture) {
@@ -561,7 +574,7 @@ async function verifyKick(slug, save) {
     const channel = await api(`/api/kick/channel?slug=${encodeURIComponent(slug)}`);
     state.kickChannel = channel;
     const details = [
-      channel.followers !== null ? `${channel.followers.toLocaleString("fr-FR")} abonnés` : null,
+      channel.followers !== null ? `${channel.followers.toLocaleString(locale())} abonnés` : null,
       channel.is_live ? `en direct${channel.category ? ` · ${channel.category}` : ""}` : "hors ligne",
     ].filter(Boolean).join(" · ");
     box.replaceChildren(
@@ -1298,6 +1311,371 @@ async function writeTexts(file) {
   }
 }
 
+// --- publication (façon CrossPost) ---
+
+const PLATFORM_LABELS = { youtube: "YouTube Shorts", instagram: "Instagram Reels", tiktok: "TikTok" };
+const JOB_LABELS = {
+  scheduled: "programmé", uploading: "envoi…", processing: "traitement…", published: "en ligne",
+  error: "erreur", canceled: "annulé",
+};
+const TIKTOK_MUSIC_URL = "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en";
+const TIKTOK_BRANDED_URL = "https://www.tiktok.com/legal/page/global/bc-policy/en";
+const YOUTUBE_TERMS_URL = "https://www.youtube.com/t/terms";
+
+function avatar(account, platform) {
+  if (account?.avatar) return el("img", { src: account.avatar, alt: "", referrerPolicy: "no-referrer" });
+  return el("span", { className: "avatar-fallback", textContent: (PLATFORM_LABELS[platform] || "?")[0] });
+}
+
+function accountRow(platform, info) {
+  const account = info.account;
+  const who = el("span", { className: "who" }, [
+    el("span", { textContent: PLATFORM_LABELS[platform] }),
+    el("span", {
+      textContent: info.connected
+        ? (account?.username ? `@${account.username.replace(/^@/, "")}` : account?.name || "Connecté")
+        : info.configured ? "Non connecté" : "Pas encore disponible dans cette version",
+    }),
+  ]);
+  const button = info.connected
+    ? el("button", { type: "button", className: "ghost", textContent: "Déconnecter", onclick: () => disconnectAccount(platform) })
+    : el("button", { type: "button", textContent: "Connecter", disabled: !info.configured, onclick: () => connectAccount(platform) });
+  return el("li", { className: "account" }, [el("span", { className: `platform-dot ${platform}` }), avatar(account, platform), who, button]);
+}
+
+function renderAccounts() {
+  const accounts = state.publishData?.accounts;
+  if (!accounts) return;
+  const rows = () => Object.entries(accounts).map(([platform, info]) => accountRow(platform, info));
+  $("accounts").replaceChildren(...rows());
+  if (state.publishView) $("publish-accounts").replaceChildren(...rows());
+}
+
+function renderPublishCard() {
+  const publish = state.publish;
+  if (!publish) return;
+  const queue = publish.queue || {};
+  const parts = [];
+  if (queue.current) parts.push(`Envoi sur ${PLATFORM_LABELS[queue.current.platform]}…`);
+  else if (queue.paused_for_live && queue.scheduled) parts.push("En pause pendant le live");
+  if (queue.scheduled) parts.push(`${queue.scheduled} programmé(s)`);
+  if (queue.error) parts.push(`${queue.error} erreur(s)`);
+  $("publish-state").textContent = parts.join(" · ");
+  $("publish-state").className = `chat-state ${queue.error ? "bad" : queue.current ? "ok" : ""}`;
+}
+
+async function loadPublish(renderList = false) {
+  try {
+    state.publishData = await api("/api/publish");
+    renderAccounts();
+    if (document.activeElement !== $("publish-slots")) $("publish-slots").value = state.publishData.slots.join(", ");
+    if (state.publishView && renderList) renderPublishList();
+    else if (state.publishView) refreshJobs();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function connectAccount(platform) {
+  try {
+    await api(`/api/accounts/${platform}/connect`, { method: "POST" });
+    toast(`Connexion ${PLATFORM_LABELS[platform]} ouverte dans ton navigateur`);
+    // le retour se fait dans le navigateur : on regarde régulièrement si le compte est relié
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      await loadPublish(true);
+      if (state.publishData?.accounts?.[platform]?.connected || tries > 90) clearInterval(timer);
+    }, 2000);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function disconnectAccount(platform) {
+  try {
+    await api(`/api/accounts/${platform}/disconnect`, { method: "POST" });
+    toast(`${PLATFORM_LABELS[platform]} déconnecté`);
+    await loadPublish(true);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+function openPublish() {
+  state.publishView = { composers: {}, creator: {} };
+  $("main-view").hidden = true;
+  $("publish").hidden = false;
+  window.scrollTo(0, 0);
+  loadPublish(true);
+}
+
+function closePublish() {
+  for (const video of $("publish-list").querySelectorAll("video")) video.pause();
+  state.publishView = null;
+  $("publish").hidden = true;
+  $("main-view").hidden = false;
+}
+
+function publishVideoUrl(file) {
+  return `/api/publish/video?${new URLSearchParams({ file, token })}`;
+}
+
+function jobChip(clip, platform, job) {
+  const at = job.options?.publish_at || job.at;
+  const when = at ? new Date(at).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  // YouTube programme lui-même : la vidéo est déjà envoyée, en ligne à l'heure choisie
+  const waitingOnPlatform = job.state === "published" && job.scheduled_by_platform && at && new Date(at) > new Date();
+  const label = waitingOnPlatform ? "programmé" : JOB_LABELS[job.state] || job.state;
+  const children = [el("span", { className: `platform-dot ${platform}` }), el("span", { textContent: `${PLATFORM_LABELS[platform]} : ${label}` })];
+  if ((job.state === "scheduled" || waitingOnPlatform) && when) children.push(el("span", { textContent: when }));
+  if (job.state === "published" && job.url) children.push(el("a", { href: job.url, target: "_blank", rel: "noopener", textContent: "voir" }));
+  if (job.state === "error") {
+    children.push(el("span", { textContent: job.error || "", title: job.error || "" }));
+    children.push(el("button", { type: "button", textContent: "Réessayer", onclick: () => jobAction("retry", clip.file, platform) }));
+  }
+  if (job.state === "scheduled" || job.state === "error") {
+    children.push(el("button", { type: "button", className: "ghost", textContent: "Annuler", onclick: () => jobAction("cancel", clip.file, platform) }));
+  }
+  return el("span", { className: `job ${job.state}` }, children);
+}
+
+function jobsLine(clip) {
+  return el("div", { className: "jobs" }, Object.entries(clip.published || {}).map(([p, job]) => jobChip(clip, p, job)));
+}
+
+function renderPublishList() {
+  const clips = state.publishData?.clips || [];
+  const waiting = clips.filter((c) => !Object.keys(c.published || {}).length).length;
+  $("publish-summary").textContent = clips.length
+    ? `${clips.length} clip(s) validé(s), dont ${waiting} pas encore publié(s).`
+    : "Aucun clip validé pour l'instant : garde des clips dans « Clips à valider ».";
+  $("publish-list").replaceChildren(...clips.map(publishItem));
+}
+
+function refreshJobs() {
+  for (const clip of state.publishData?.clips || []) {
+    const node = $("publish-list").querySelector(`[data-file="${CSS.escape(clip.file)}"]`);
+    node?.querySelector(".jobs")?.replaceWith(jobsLine(clip));
+  }
+}
+
+function publishItem(clip) {
+  const titles = clip.titles || {};
+  const title = titles[Object.keys(titles)[0]] || clip.file;
+  const body = el("div", { className: "review-body" }, [
+    el("div", { className: "review-head" }, [
+      el("span", { className: "name", textContent: title, title: clip.file }),
+      el("span", { className: "chip", textContent: `${Math.round(clip.duration || 0)} s` }),
+    ]),
+    jobsLine(clip),
+    el("div", { className: "review-actions" }, [
+      el("button", { type: "button", className: "keep", textContent: "Publier…", onclick: (event) => toggleComposer(clip, event.currentTarget) }),
+    ]),
+  ]);
+  const item = el("li", { className: "review-item" }, [
+    el("video", { src: publishVideoUrl(clip.file), controls: true, preload: "metadata", playsInline: true }),
+    body,
+  ]);
+  item.dataset.file = clip.file;
+  return item;
+}
+
+async function toggleComposer(clip, button) {
+  const body = button.closest(".review-body");
+  const open = body.querySelector(".composer");
+  if (open) {
+    open.remove();
+    return;
+  }
+  button.disabled = true;
+  const accounts = state.publishData.accounts;
+  const creator = {};
+  // Règle TikTok : les infos du créateur sont relues à chaque ouverture de l'écran de publication
+  for (const platform of ["tiktok", "youtube", "instagram"]) {
+    if (!accounts[platform]?.connected) continue;
+    try {
+      creator[platform] = await api(`/api/publish/composer?${new URLSearchParams({ platform })}`);
+    } catch (err) {
+      creator[platform] = { error: err.message };
+    }
+  }
+  button.disabled = false;
+  body.append(composer(clip, creator));
+}
+
+function field(label, input) {
+  return el("label", { className: "stack" }, [el("span", { className: "hint", textContent: label }), input]);
+}
+
+function composer(clip, creator) {
+  const accounts = state.publishData.accounts;
+  const defaults = clip.defaults || {};
+  const form = { platforms: {} };
+  const sections = [];
+  const already = (platform) => ["published", "uploading", "processing", "scheduled"].includes(clip.published?.[platform]?.state);
+
+  const platformBox = (platform, children) => {
+    const connected = accounts[platform]?.connected && !creator[platform]?.error;
+    const enabled = el("input", { type: "checkbox", checked: Boolean(connected) && !already(platform), disabled: !connected || already(platform) });
+    const name = creator[platform]?.nickname || creator[platform]?.username || creator[platform]?.name || "";
+    const box = el("fieldset", {}, [
+      el("legend", {}, [enabled, el("span", { className: `platform-dot ${platform}` }), `${PLATFORM_LABELS[platform]}${name ? ` · ${name}` : ""}`]),
+      ...(connected ? children : [el("p", { className: "hint", textContent: creator[platform]?.error || (already(platform) ? "Déjà programmé ou publié." : "Compte non connecté (carte Publication).") })]),
+    ]);
+    const sync = () => box.classList.toggle("off", !enabled.checked);
+    enabled.addEventListener("change", () => { sync(); updateComposer(); });
+    sync();
+    form.platforms[platform] = { enabled };
+    return box;
+  };
+
+  // YouTube
+  const ytTitle = el("input", { type: "text", value: defaults.youtube?.title || "", maxLength: 100 });
+  const ytDescription = el("textarea", { value: defaults.youtube?.description || "", rows: 3 });
+  const ytPrivacy = el("select", {}, (creator.youtube?.privacy_options || []).map((o) => el("option", { value: o.value, textContent: o.label })));
+  sections.push(platformBox("youtube", [
+    field("Titre", ytTitle), field("Description", ytDescription), field("Visibilité", ytPrivacy),
+  ]));
+  form.platforms.youtube.fields = { title: ytTitle, description: ytDescription, privacy: ytPrivacy };
+
+  // TikTok (règles d'audit : pas de valeur par défaut, interactions décochées, contenu commercial déclaré)
+  const tk = creator.tiktok || {};
+  const tkCaption = el("textarea", { value: defaults.tiktok?.caption || "", rows: 3, maxLength: 2200 });
+  const tkPrivacy = el("select", {}, [
+    el("option", { value: "", textContent: "Choisir…", disabled: true, selected: true }),
+    ...(tk.privacy_options || []).map((o) => el("option", { value: o.value, textContent: o.label })),
+  ]);
+  const toggle = (label, disabled) => {
+    const input = el("input", { type: "checkbox", checked: false, disabled });
+    return [input, el("label", { className: `check ${disabled ? "disabled" : ""}`, title: disabled ? "Désactivé dans les paramètres de ton compte TikTok" : "" }, [input, ` ${label}`])];
+  };
+  const [comment, commentRow] = toggle("Autoriser les commentaires", tk.comment_disabled);
+  const [duet, duetRow] = toggle("Autoriser les duos", tk.duet_disabled);
+  const [stitch, stitchRow] = toggle("Autoriser les collages", tk.stitch_disabled);
+  const [commercial, commercialRow] = toggle("Contenu commercial (promotion d'une marque, d'un produit ou d'un service)", false);
+  const [yourBrand, yourBrandRow] = toggle("Ta marque : tu fais la promotion de toi-même ou de ton activité", false);
+  const [branded, brandedRow] = toggle("Contenu de marque : partenariat rémunéré avec une autre marque", false);
+  const commercialBox = el("div", { className: "stack", hidden: true }, [yourBrandRow, brandedRow]);
+  const commercialLabel = el("span", { className: "commercial-label" });
+  const tooLong = tk.max_duration && clip.duration > tk.max_duration
+    ? el("p", { className: "warn", textContent: `Ce clip dépasse la durée autorisée pour ton compte (${tk.max_duration} s).` }) : null;
+  sections.push(platformBox("tiktok", [
+    field("Légende (hashtags compris)", tkCaption), field("Qui peut voir cette vidéo", tkPrivacy),
+    commentRow, duetRow, stitchRow, commercialRow, commercialBox, commercialLabel, tooLong,
+    el("p", { className: "hint", textContent: "Après l'envoi, TikTok peut mettre quelques minutes à traiter la vidéo avant qu'elle apparaisse sur ton profil." }),
+  ]));
+  form.platforms.tiktok.fields = { caption: tkCaption, privacy: tkPrivacy, comment, duet, stitch, commercial, yourBrand, branded };
+  form.tiktokTooLong = Boolean(tooLong);
+
+  // Instagram
+  const igCaption = el("textarea", { value: defaults.instagram?.caption || "", rows: 3, maxLength: 2200 });
+  const [feed, feedRow] = toggle("Afficher aussi dans le fil", false);
+  feed.checked = true;
+  sections.push(platformBox("instagram", [field("Légende (30 hashtags max)", igCaption), feedRow]));
+  form.platforms.instagram.fields = { caption: igCaption, feed };
+
+  // Quand
+  const slot = state.publishData.slots?.[0] || "18:00";
+  const whenNow = el("input", { type: "radio", name: `when-${clip.file}`, value: "now", checked: true });
+  const whenSlot = el("input", { type: "radio", name: `when-${clip.file}`, value: "slot" });
+  const whenDate = el("input", { type: "radio", name: `when-${clip.file}`, value: "date" });
+  const date = el("input", { type: "datetime-local" });
+  const when = el("div", { className: "when" }, [
+    el("label", {}, [whenNow, " Maintenant"]),
+    el("label", {}, [whenSlot, ` Prochain créneau (${state.publishData.slots.join(", ") || slot})`]),
+    el("label", {}, [whenDate, " Le "]), date,
+  ]);
+  date.addEventListener("focus", () => { whenDate.checked = true; updateComposer(); });
+
+  const legal = el("p", { className: "legal" });
+  const submit = el("button", { type: "button", className: "primary", textContent: "Publier" });
+  const panel = el("div", { className: "composer" }, [...sections, when, legal, el("div", { className: "row end" }, [submit])]);
+
+  function updateComposer() {
+    const on = (p) => form.platforms[p]?.enabled.checked;
+    commercialBox.hidden = !commercial.checked;
+    const label = branded.checked ? "Ta vidéo sera marquée « Partenariat rémunéré »" : yourBrand.checked ? "Ta vidéo sera marquée « Contenu promotionnel »" : "";
+    commercialLabel.textContent = commercial.checked ? label : "";
+    // Un partenariat rémunéré ne peut pas être privé (règle TikTok)
+    for (const option of tkPrivacy.options) {
+      if (option.value === "SELF_ONLY") option.disabled = branded.checked && commercial.checked;
+    }
+    if (tkPrivacy.value === "SELF_ONLY" && branded.checked && commercial.checked) tkPrivacy.value = "";
+    const parts = [];
+    if (on("tiktok")) {
+      const policy = commercial.checked && branded.checked
+        ? [el("a", { href: TIKTOK_BRANDED_URL, target: "_blank", rel: "noopener", textContent: "Branded Content Policy" }), " et la "]
+        : [];
+      parts.push("En publiant sur TikTok, tu acceptes la ", ...policy,
+        el("a", { href: TIKTOK_MUSIC_URL, target: "_blank", rel: "noopener", textContent: "Music Usage Confirmation" }), " de TikTok. ");
+    }
+    if (on("youtube")) {
+      parts.push("En publiant sur YouTube, tu acceptes les ",
+        el("a", { href: YOUTUBE_TERMS_URL, target: "_blank", rel: "noopener", textContent: "Conditions d'utilisation de YouTube" }), ".");
+    }
+    legal.replaceChildren(...parts);
+    const tiktokReady = !on("tiktok") || (tkPrivacy.value && !form.tiktokTooLong && (!commercial.checked || yourBrand.checked || branded.checked));
+    const any = ["youtube", "tiktok", "instagram"].some(on);
+    submit.disabled = !any || !tiktokReady || (whenDate.checked && !date.value);
+    submit.textContent = whenNow.checked ? "Publier" : "Programmer";
+  }
+  for (const input of panel.querySelectorAll("input, select, textarea")) {
+    input.addEventListener("change", updateComposer);
+  }
+  updateComposer();
+
+  submit.addEventListener("click", async () => {
+    const platforms = {};
+    const f = form.platforms;
+    if (f.youtube.enabled.checked) {
+      platforms.youtube = { title: f.youtube.fields.title.value, description: f.youtube.fields.description.value, privacy: f.youtube.fields.privacy.value };
+    }
+    if (f.tiktok.enabled.checked) {
+      const t = f.tiktok.fields;
+      platforms.tiktok = {
+        caption: t.caption.value, privacy_level: t.privacy.value, allow_comment: t.comment.checked,
+        allow_duet: t.duet.checked, allow_stitch: t.stitch.checked, commercial: t.commercial.checked,
+        your_brand: t.yourBrand.checked, branded_content: t.branded.checked,
+      };
+    }
+    if (f.instagram.enabled.checked) {
+      platforms.instagram = { caption: f.instagram.fields.caption.value, share_to_feed: f.instagram.fields.feed.checked };
+    }
+    const whenValue = whenNow.checked ? "now" : whenSlot.checked ? "slot" : new Date(date.value).toISOString();
+    submit.disabled = true;
+    try {
+      // Le clic sur « Publier » / « Programmer » est l'accord explicite du streamer pour ce clip
+      await api("/api/publish/schedule", {
+        method: "POST", body: JSON.stringify({ file: clip.file, platforms, when: whenValue, consent: true }),
+      });
+      toast(whenNow.checked ? "Publication lancée" : "Clip programmé");
+      panel.remove();
+      await loadPublish();
+    } catch (err) {
+      toast(err.message, "error");
+      submit.disabled = false;
+    }
+  });
+  return panel;
+}
+
+async function jobAction(action, file, platform) {
+  try {
+    await api(`/api/publish/${action}`, { method: "POST", body: JSON.stringify({ file, platform }) });
+    toast(action === "retry" ? "Nouvel essai lancé" : "Publication annulée");
+    await loadPublish();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function savePublishSlots() {
+  const slots = $("publish-slots").value.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean);
+  await saveSettings({ publish: { slots } }, "Créneaux enregistrés");
+  await loadPublish();
+}
+
 // --- branchements ---
 
 function bindEvents() {
@@ -1366,6 +1744,9 @@ function bindEvents() {
     }
   });
   $("review-open").addEventListener("click", () => openReview());
+  $("publish-open").addEventListener("click", openPublish);
+  $("publish-back").addEventListener("click", closePublish);
+  $("publish-slots").addEventListener("change", savePublishSlots);
   $("review-back").addEventListener("click", closeReview);
   $("review-session").addEventListener("change", (event) => openReview(event.target.value));
   $("review-write-all").addEventListener("click", () => writeTexts(null));
@@ -1416,6 +1797,27 @@ function bindEvents() {
   });
 }
 
+// --- langue de l'interface ---
+
+function cachedLanguage() {
+  try { return localStorage.getItem(LANGUAGE_KEY); } catch { return null; }
+}
+
+function applyLanguage(setting) {
+  $("ui-language").value = setting;
+  const lang = resolveLanguage(setting);
+  const before = cachedLanguage();
+  try { localStorage.setItem(LANGUAGE_KEY, lang); } catch { /* stockage indisponible */ }
+  if (before === "en" && lang === "fr") location.reload();  // retour au français : on recharge la page
+  else setLanguage(lang);
+}
+
+$("ui-language").addEventListener("change", async (event) => {
+  const language = event.target.value;
+  if (await saveSettings({ language }, "Réglages enregistrés")) applyLanguage(language);
+});
+
+setLanguage(cachedLanguage() === "en" ? "en" : "fr");  // tout de suite, avant le premier état
 bindEvents();
 loadState();
 setInterval(loadState, STATE_POLL_MS);

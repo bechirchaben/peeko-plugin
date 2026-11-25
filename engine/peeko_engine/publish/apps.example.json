@@ -1,0 +1,14 @@
+{
+  "site_url": "https://peeko.example",
+  "relay_url": "https://peeko-relay.example.workers.dev",
+  "google": {
+    "client_id": "123456789-xxxx.apps.googleusercontent.com",
+    "client_secret": "GOCSPX-xxxx"
+  },
+  "tiktok": {
+    "client_key": "awxxxxxxxxxxxx"
+  },
+  "meta": {
+    "app_id": "1234567890"
+  }
+}

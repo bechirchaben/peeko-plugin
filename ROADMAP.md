@@ -317,6 +317,76 @@ Résultats de l'étude du Sprint 0. Ce sont des sources web à confirmer par un 
 - **Risque** : l'offre gratuite de Zernio est récente et peut changer. Il faut garder une architecture « un connecteur par plateforme » pour pouvoir changer de service.
 - ✅ Fini quand : un clip validé est publié (ou programmé) sur au moins une plateforme sans manip manuelle.
 
+#### Recherche d'outils open source (24/11/2026, sources web pas encore testées)
+| Outil | Ce que c'est | Verdict pour Peeko |
+|---|---|---|
+| **Postiz** (AGPL-3.0, très actif) | Planificateur multi-réseaux auto-hébergé, avec une API publique (upload d'un fichier local + programmation) | ❌ 9 conteneurs Docker (Postgres, Redis, Temporal, Elasticsearch…). Il passe par les mêmes API officielles : il faut ses propres apps développeur, TikTok reste privé sans audit, et une URL HTTPS publique est nécessaire pour TikTok |
+| **Mixpost** (MIT, PHP) | Planificateur auto-hébergé | ❌ La version gratuite ne gère ni YouTube, ni TikTok, ni Instagram (version Pro payante) |
+| **tiktok-uploader** (MIT, Python + Playwright) | Robot qui publie avec le cookie de session TikTok du streamer | ⚠️ Public et programmable jusqu'à 10 jours, mais contraire aux conditions de TikTok (risque de bannissement) et casse quand le site change |
+| **social-auto-upload** (MIT, 16,9k ⭐) | Robot navigateur multi-plateformes | ⚠️ Mêmes risques. Pensé pour les plateformes chinoises ; pas de programmation YouTube ni Instagram |
+| **instagrapi** (MIT) | API privée non officielle d'Instagram | ⚠️ Risque élevé de blocage du compte, et le README lui-même dit que c'est fragile |
+| **API officielles** intégrées directement dans le moteur Python | — | ✅ Recommandé (voir ci-dessous) |
+
+Ce qui ressort de la recherche :
+- **YouTube** : l'API officielle (`google-api-python-client`) publie en public et se programme avec `publishAt`.
+- **TikTok** : l'API officielle en mode « Upload » envoie le fichier local dans les **brouillons** de l'app TikTok. Le streamer touche la notification pour publier, en **public**. D'après la doc, ce mode ne demande pas l'audit (à confirmer par un test). Il n'y a pas de programmation : Peeko envoie à l'heure prévue.
+- **Instagram** : l'API officielle fait un upload « resumable » du fichier local, sans URL publique, avec Facebook Login for Business. Le compte doit être professionnel et lié à une page Facebook. Peeko programme lui-même. Une app Meta en mode développement, avec les streamers comme testeurs, devrait suffire.
+- **Zernio**, retenu au Sprint 0, reste une option hébergée gratuite pour 2 comptes. Ce n'est pas de l'open source, et son offre peut changer.
+
+#### Avancement du Sprint 8 (25/11/2026) : publication façon CrossPost Pro, prête pour une sortie publique
+- **Décision** : Peeko sera publié pour tout le monde. On utilise les API officielles, sans Zernio ni robot.
+  Le streamer connecte ses comptes, puis publie chaque clip validé sur les 3 réseaux en un clic, tout de suite
+  ou programmé.
+- **Ce que les plateformes imposent** (recherches du 25/11, sources dans `docs/validation/`) :
+  - TikTok et YouTube exigent l'**accord explicite pour chaque clip** et un choix de confidentialité visible.
+    Il n'y a donc pas de « tout publier automatiquement » : c'est un écran par clip, pré-rempli, et un clic ;
+  - TikTok impose un écran précis : pseudo, confidentialité sans valeur par défaut, interactions décochées,
+    contenu commercial, Music Usage Confirmation, aperçu ;
+  - TikTok exige le secret de l'app pour les jetons, d'où le mini-serveur `relay/` (Cloudflare Workers,
+    gratuit, ne stocke rien) ;
+  - Instagram : seul « Facebook Login for Business » permet d'envoyer le fichier depuis le PC. Il faut un
+    compte pro relié à une page Facebook, une page relais HTTPS sur le site, et une vérification d'entreprise
+    chez Meta pour le public ;
+  - YouTube : **100 envois par jour pour tout le projet** (compteur à part depuis le 01/06/2026). Une demande
+    d'augmentation (audit) sera nécessaire si Peeko a du succès.
+- **Code** (`engine/peeko_engine/publish/`) :
+  - `vault.py` : jetons chiffrés avec DPAPI ;
+  - `oauth.py` : PKCE, `state`, identifiants publics des apps dans `apps.json` ;
+  - `queue.py` : file de publication dans le `.json` de chaque clip validé, nouveaux essais, pause pendant le
+    live, reprise après un arrêt brutal ;
+  - `youtube.py`, `tiktok.py`, `instagram.py` : les trois connecteurs ;
+  - `manager.py` : règles de validation communes ;
+  - `mock.py` : faux connecteurs pour développer l'interface (`PEEKO_PUBLISH_MOCK=1`).
+- **Programmation** : YouTube programme lui-même (`publishAt`, envoi immédiat, le PC peut être éteint ensuite).
+  TikTok et Instagram sont envoyés par Peeko à l'heure prévue, PC allumé. Créneaux quotidiens réglables
+  (« 18:00, 21:30 »).
+- **Interface** :
+  - carte « Publication » : les 3 comptes avec Connecter / Déconnecter, les créneaux ;
+  - écran « Publier mes clips » : aperçu, état par plateforme (programmé, en ligne avec le lien, erreur avec
+    Réessayer, Annuler), et l'écran « Publier… » par clip.
+- **Site public** (`site/`) : accueil, confidentialité (avec les mentions exigées par Google, YouTube, TikTok
+  et Meta), conditions, suppression des données, page relais Instagram.
+- **Dossiers de validation** (`docs/validation/`) : ordre des démarches, champs à remplir, textes en anglais à
+  coller, scénarios des vidéos de démo, quotas.
+- **Testé** : 168 tests, dont les 3 connecteurs contre de faux serveurs qui imitent les API (connexion PKCE,
+  envoi par morceaux, statut, programmation, refus quand la confidentialité n'est plus permise). L'écran a été
+  essayé dans le navigateur avec les faux connecteurs. **Rien n'a encore été essayé sur les vraies API** : il
+  faut d'abord créer les apps.
+- **Reste à faire** :
+  - toi : créer les apps, mettre le site et le mini-serveur en ligne, remplir `apps.json`, puis un premier
+    vrai essai par plateforme (YouTube et Instagram en mode test, TikTok en Sandbox) ;
+  - ~~moi : traduire l'interface en anglais~~ **fait le 25/11** (voir plus bas) ;
+  - avant la sortie publique : passer la lecture du chat Kick à l'API officielle, mettre le plugin sous licence
+    GPL, et faire l'installeur (Sprint 9).
+
+- **Interface en anglais (25/11/2026)** : un sélecteur Auto / Français / English en haut à droite ; Auto suit
+  la langue de Windows. L'interface reste écrite en français : `ui/i18n.js` traduit chaque texte affiché, avec
+  un dictionnaire et des modèles pour les textes qui contiennent des nombres. Les textes du streamer (titres,
+  légendes, noms de clips, transcriptions) ne sont jamais traduits. Les pages de connexion du moteur
+  (« Account connected ») suivent le réglage, ou la langue du navigateur en mode Auto. Vérifié dans le
+  navigateur : toutes les cartes, la liste de validation et l'écran de publication (règles TikTok comprises).
+  Les messages d'erreur du moteur restent en français, sauf ceux des pages de connexion.
+
 ### Sprint 9 — Installeur et partage avec les amis
 - Installeur Windows : plugin + moteur + ffmpeg + téléchargement des modèles IA au premier lancement.
 - Guide de connexion des comptes.

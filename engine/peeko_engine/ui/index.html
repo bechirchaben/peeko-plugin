@@ -15,6 +15,11 @@
       <span class="pill" id="pill-live">Hors ligne</span>
       <span class="pill" id="pill-replay">Replay Buffer</span>
     </div>
+    <select id="ui-language" class="lang-select" title="Langue de l'interface" data-no-translate>
+      <option value="auto">Auto</option>
+      <option value="fr">Français</option>
+      <option value="en">English</option>
+    </select>
     <button class="icon-btn" id="open-external" type="button" title="Ouvrir dans le navigateur (plus grand)">↗</button>
   </header>
 
@@ -60,6 +65,24 @@
       </div>
       <p class="hint">IA locale (Qwen3 4B) : rien ne quitte ton PC. Premier usage : téléchargement d'environ 4 Go.
         Sans carte NVIDIA, compte 1 à 2 minutes par clip. Le titre principal est dans la première langue cochée.</p>
+    </section>
+
+    <section class="card" id="publish-card">
+      <div class="card-head">
+        <h2>Publication</h2>
+        <span class="chat-state" id="publish-state"></span>
+      </div>
+      <p class="hint" id="publish-detail">Connecte tes comptes, puis publie tes clips validés sur les trois réseaux en un clic.</p>
+      <ul class="accounts" id="accounts"></ul>
+      <div class="row wrap">
+        <button type="button" class="primary" id="publish-open">Publier mes clips</button>
+      </div>
+      <div class="row wrap">
+        <label for="publish-slots">Créneaux</label>
+        <input id="publish-slots" type="text" placeholder="18:00, 21:30" spellcheck="false" autocomplete="off">
+      </div>
+      <p class="hint">« Prochain créneau » programme le clip à la première de ces heures encore libre. Le PC doit être
+        allumé à l'heure prévue pour TikTok et Instagram ; YouTube publie lui-même à l'heure choisie.</p>
     </section>
 
     <section class="card">
@@ -294,6 +317,16 @@
     </div>
     <p class="hint" id="review-summary"></p>
     <ul class="review-list" id="review-list"></ul>
+  </section>
+
+  <section id="publish" class="editor" hidden>
+    <div class="card-head">
+      <button type="button" class="ghost" id="publish-back">← Retour</button>
+      <h2>Publier mes clips</h2>
+    </div>
+    <ul class="accounts compact" id="publish-accounts"></ul>
+    <p class="hint" id="publish-summary"></p>
+    <ul class="review-list" id="publish-list"></ul>
   </section>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

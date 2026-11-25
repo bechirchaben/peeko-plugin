@@ -152,3 +152,22 @@ async def test_state_includes_capture(make_client):
     data = await (await client.get("/api/state", headers=auth())).json()
     assert data["capture"]["active"] is False
     assert data["settings"]["capture"]["auto_start"] is True
+
+
+async def test_publish_api_and_localized_oauth_pages(make_client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PEEKO_PUBLISH_MOCK", "1")
+    client = await make_client()
+    state = await (await client.get("/api/publish", headers=auth())).json()
+    assert set(state["accounts"]) == {"youtube", "instagram", "tiktok"} and state["slots"] == ["18:00"]
+    assert (await client.get("/api/publish")).status == 403  # jeton obligatoire
+    assert (await client.get("/api/publish/video?file=x.mp4&token=faux")).status == 403
+    # page de retour de connexion : sans jeton Peeko, protégée par le « state » OAuth
+    resp = await client.get("/oauth/youtube/callback?state=inconnu&code=x", headers={"Accept-Language": "en-US"})
+    text = await resp.text()
+    assert "Connection failed" in text and "Sign-in expired" in text
+    resp = await client.get("/oauth/youtube/callback?state=inconnu&code=x", headers={"Accept-Language": "fr-FR"})
+    assert "Connexion impossible" in await resp.text()
+    settings = (await (await client.get("/api/state", headers=auth())).json())["settings"]
+    assert settings["language"] == "auto"
+    resp = await client.put("/api/settings", headers=auth(), json={**settings, "language": "de"})
+    assert resp.status == 400

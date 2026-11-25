@@ -28,6 +28,8 @@ from .chat_monitor import ChatMonitor
 from .editor import MontageManager
 from .moments import MomentJudge
 from .review import ClipReview, ReviewError
+from .publish.manager import Publisher
+from .publish.queue import PublishError
 from .voice import VoiceCommand
 from .config import Settings, SettingsError, SettingsStore, normalize_kick_slug
 from .kick import KickError, fetch_channel
@@ -61,8 +63,10 @@ MOMENTS = web.AppKey("moments", MomentJudge)
 VOICE = web.AppKey("voice", VoiceCommand)
 MONTAGE = web.AppKey("montage", MontageManager)
 REVIEW = web.AppKey("review", ClipReview)
+PUBLISHER = web.AppKey("publisher", Publisher)
+PORT = web.AppKey("port", dict)  # {"port": …} : connu une fois le serveur lancé
 # Une balise <video> ne peut pas envoyer d'en-tête : pour la vidéo, le jeton passe dans l'adresse.
-TOKEN_IN_QUERY = {"/api/clips/video"}
+TOKEN_IN_QUERY = {"/api/clips/video", "/api/publish/video"}
 
 _dialog_lock = threading.Lock()
 
@@ -87,6 +91,8 @@ async def guard(request: web.Request, handler):
     except CaptureError as exc:
         return json_error(409, str(exc))
     except ReviewError as exc:
+        return json_error(400, str(exc))
+    except PublishError as exc:
         return json_error(400, str(exc))
     except KickError as exc:
         return json_error(502, str(exc))
@@ -124,6 +130,7 @@ async def get_state(request: web.Request) -> web.Response:
             "voice": request.app[VOICE].status(),
             "montage": request.app[MONTAGE].status(),
             "review": request.app[REVIEW].status(),
+            "publish": request.app[PUBLISHER].status(),
         }
     )
 
@@ -333,6 +340,166 @@ async def clips_open_folder(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+# --- publication (Sprint 8) ---
+
+
+async def publish_state(request: web.Request) -> web.Response:
+    publisher = request.app[PUBLISHER]
+    return web.json_response({
+        "accounts": publisher.accounts(),
+        "clips": publisher.clips(),
+        "queue": publisher.queue.status(),
+        "slots": list(request.app[SETTINGS].value.publish.slots),
+    })
+
+
+async def publish_video(request: web.Request) -> web.FileResponse:
+    path = request.app[PUBLISHER].video(request.query.get("file", ""))
+    return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
+
+async def account_connect(request: web.Request) -> web.Response:
+    url = request.app[PUBLISHER].begin_login(request.match_info["platform"], request.app[PORT]["port"])
+    if os.environ.get("PEEKO_PUBLISH_MOCK") != "1":
+        webbrowser.open(url)  # la connexion se fait dans le navigateur (pas dans la fenêtre d OBS)
+    return web.json_response({"url": url})
+
+
+async def account_disconnect(request: web.Request) -> web.Response:
+    await request.app[PUBLISHER].disconnect(request.match_info["platform"])
+    return web.json_response({"accounts": request.app[PUBLISHER].accounts()})
+
+
+async def publish_composer(request: web.Request) -> web.Response:
+    return web.json_response(await request.app[PUBLISHER].composer(request.query.get("platform", "")))
+
+
+async def publish_schedule(request: web.Request) -> web.Response:
+    payload = await _clip_payload(request)
+    published = request.app[PUBLISHER].schedule(str(payload.get("file", "")), payload)
+    return web.json_response({"published": published})
+
+
+async def publish_cancel(request: web.Request) -> web.Response:
+    payload = await _clip_payload(request)
+    request.app[PUBLISHER].queue.cancel(str(payload.get("file", "")), str(payload.get("platform", "")))
+    return web.json_response({"ok": True})
+
+
+async def publish_retry(request: web.Request) -> web.Response:
+    payload = await _clip_payload(request)
+    published = request.app[PUBLISHER].retry(str(payload.get("file", "")), str(payload.get("platform", "")))
+    return web.json_response({"published": published})
+
+
+OAUTH_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>Peeko</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{{font-family:"Segoe UI",system-ui,sans-serif;background:#1d1f26;color:#e8e9ef;display:grid;
+place-items:center;min-height:100vh;margin:0}}main{{max-width:28rem;padding:1.5rem;text-align:center}}
+h1{{color:{color};font-size:1.25rem}}</style></head><body><main><h1>{title}</h1><p>{text}</p>{script}</main></body></html>"""
+
+
+OAUTH_TEXTS = {
+    "fr": {"ok": "Compte connecté ✓", "fail": "Connexion impossible", "pending": "Connexion en cours…",
+           "done": "{name} est relié à Peeko. Tu peux fermer cet onglet et revenir dans OBS.",
+           "lang": "fr"},
+    "en": {"ok": "Account connected ✓", "fail": "Connection failed", "pending": "Connecting…",
+           "done": "{name} is now connected to Peeko. You can close this tab and go back to OBS.",
+           "lang": "en"},
+}
+
+
+# Messages d'erreur de connexion, en anglais pour les pages vues dans le navigateur
+OAUTH_ERRORS_EN = (
+    ("Connexion expirée ou inconnue : recommence depuis Peeko", "Sign-in expired or unknown: start again from Peeko"),
+    ("Connexion TikTok refusée : ", "TikTok sign-in declined: "),
+    ("Connexion YouTube refusée : ", "YouTube sign-in declined: "),
+    ("Connexion Instagram refusée : ", "Instagram sign-in declined: "),
+    ("Aucun compte Instagram professionnel relié à une page Facebook n'a été autorisé.",
+     "No Instagram professional account linked to a Facebook Page was authorized."),
+    (" Dans Instagram : Paramètres › Type de compte › Professionnel, puis relie-le à une page.",
+     " In Instagram: Settings › Account type › Switch to professional account, then link it to a Page."),
+    ("YouTube : coche l'autorisation « Gérer vos vidéos YouTube » pour publier",
+     "YouTube: allow “Manage your YouTube videos” to publish"),
+    ("Instagram : aucun jeton reçu", "Instagram: no token received"),
+    ("TikTok : jeton refusé", "TikTok: token refused"),
+    ("YouTube : jeton refusé", "YouTube: token refused"),
+    ("Mini-serveur de connexion non configuré (relay_url)", "Connection relay not configured (relay_url)"),
+)
+
+
+def localized(message: str, texts: dict) -> str:
+    if texts.get("lang") != "en":
+        return message
+    for fr, en in OAUTH_ERRORS_EN:
+        message = message.replace(fr, en)
+    return message
+
+
+def page_language(request: web.Request) -> dict:
+    setting = request.app[SETTINGS].value.language
+    if setting not in ("fr", "en"):
+        setting = "fr" if request.headers.get("Accept-Language", "").lower().startswith("fr") else "en"
+    return OAUTH_TEXTS[setting]
+
+
+def oauth_page(ok: bool, text: str, script: str = "", texts: dict | None = None) -> web.Response:
+    import html
+    texts = texts or OAUTH_TEXTS["fr"]
+    return web.Response(
+        text=OAUTH_PAGE.format(color="#53fc18" if ok else "#ff5c6c",
+                               title=texts["ok"] if ok else texts["fail"], lang=texts["lang"],
+                               text=html.escape(text), script=script),
+        content_type="text/html", headers={"Cache-Control": "no-store"},
+    )
+
+
+async def oauth_callback(request: web.Request) -> web.Response:
+    """Retour de Google ou TikTok (le code est dans l'adresse). Protégé par le `state` OAuth."""
+    platform = request.match_info["platform"]
+    texts = page_language(request)
+    try:
+        account = await request.app[PUBLISHER].finish_login(platform, dict(request.query))
+    except PublishError as exc:
+        return oauth_page(False, localized(str(exc), texts), texts=texts)
+    name = account.get("name") or account.get("username") or ""
+    return oauth_page(True, texts["done"].format(name=name), texts=texts)
+
+
+INSTAGRAM_DONE_SCRIPT = """<script>
+const params = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+history.replaceState(null, "", location.pathname);
+fetch("/oauth/instagram/complete", {method: "POST", headers: {"Content-Type": "application/json"},
+  body: JSON.stringify(params)}).then((r) => r.json()).then((d) => {
+  document.querySelector("h1").textContent = d.ok ? "Compte connecté ✓" : "Connexion impossible";
+  document.querySelector("h1").style.color = d.ok ? "#53fc18" : "#ff5c6c";
+  document.querySelector("p").textContent = d.message;
+});
+</script>"""
+
+
+async def oauth_instagram_done(request: web.Request) -> web.Response:
+    """Page d'arrivée après la page relais HTTPS : le jeton est dans le fragment (#…), lu par le script."""
+    texts = page_language(request)
+    script = INSTAGRAM_DONE_SCRIPT.replace("Compte connecté ✓", texts["ok"]).replace("Connexion impossible", texts["fail"])
+    return oauth_page(True, texts["pending"], script, texts=texts)
+
+
+async def oauth_instagram_complete(request: web.Request) -> web.Response:
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError
+    except ValueError:
+        return web.json_response({"ok": False, "message": "Réponse illisible"})
+    try:
+        account = await request.app[PUBLISHER].finish_login("instagram", {k: str(v) for k, v in payload.items()})
+    except PublishError as exc:
+        return web.json_response({"ok": False, "message": localized(str(exc), page_language(request))})
+    name = account.get("username") or account.get("name") or ""
+    return web.json_response({"ok": True, "message": page_language(request)["done"].format(name=f"@{name}")})
+
+
 # --- application ---
 
 
@@ -355,6 +522,11 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
     app[CHAT] = ChatMonitor(app[CAPTURE], app[MOMENTS], lambda: app[HTTP], lambda: holder.value)
     app[VOICE] = VoiceCommand(store.path.parent / "models", lambda: app[HTTP], lambda at: voice_clip(app, at))
     app[REVIEW] = ClipReview(app[CAPTURE], lambda: holder.value)
+    app[PORT] = {"port": 0}
+    app[PUBLISHER] = Publisher(
+        store.path.parent, lambda: app[HTTP], lambda: app[REVIEW].root() / "Validés",
+        lambda: app[CAPTURE].active, lambda: list(holder.value.publish.slots),
+    )
     app[MONTAGE] = MontageManager(
         app[CAPTURE], lambda: app[HTTP], lambda: holder.value, on_done=app[REVIEW].montage_done
     )
@@ -385,6 +557,17 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
             web.post("/api/clips/write", clips_write),
             web.post("/api/clips/sort", clips_sort),
             web.post("/api/clips/open-validated", clips_open_validated),
+            web.get("/api/publish", publish_state),
+            web.get("/api/publish/video", publish_video),
+            web.get("/api/publish/composer", publish_composer),
+            web.post("/api/publish/schedule", publish_schedule),
+            web.post("/api/publish/cancel", publish_cancel),
+            web.post("/api/publish/retry", publish_retry),
+            web.post("/api/accounts/{platform}/connect", account_connect),
+            web.post("/api/accounts/{platform}/disconnect", account_disconnect),
+            web.get("/oauth/instagram/done", oauth_instagram_done),
+            web.post("/oauth/instagram/complete", oauth_instagram_complete),
+            web.get("/oauth/{platform}/callback", oauth_callback),
             web.post("/api/clips/open-folder", clips_open_folder),
         ]
     )
@@ -412,6 +595,8 @@ async def serve(config_dir: Path, bridge: ObsBridge, port: int | None, open_brow
     real_port = await bind(runner, port)
     url = f"http://127.0.0.1:{real_port}/#token={token}"
     app[PUBLIC_URL]["url"] = url
+    app[PORT]["port"] = real_port
+    app[PUBLISHER].queue.start()  # reprend les publications programmées
 
     bridge.start()
     bridge.send({"type": "ready", "url": url, "version": __version__})
