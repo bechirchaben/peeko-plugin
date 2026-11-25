@@ -12,6 +12,7 @@ import asyncio
 import logging
 import os
 import secrets
+import subprocess
 import sys
 import threading
 import webbrowser
@@ -346,6 +347,7 @@ async def clips_open_folder(request: web.Request) -> web.Response:
 async def publish_state(request: web.Request) -> web.Response:
     publisher = request.app[PUBLISHER]
     return web.json_response({
+        "enabled": publisher.enabled(),
         "accounts": publisher.accounts(),
         "clips": publisher.clips(),
         "queue": publisher.queue.status(),
@@ -383,6 +385,23 @@ async def publish_schedule(request: web.Request) -> web.Response:
 async def publish_cancel(request: web.Request) -> web.Response:
     payload = await _clip_payload(request)
     request.app[PUBLISHER].queue.cancel(str(payload.get("file", "")), str(payload.get("platform", "")))
+    return web.json_response({"ok": True})
+
+
+async def publish_manual(request: web.Request) -> web.Response:
+    """Publication faite à la main par le streamer : il coche la plateforme."""
+    payload = await _clip_payload(request)
+    published = request.app[PUBLISHER].mark_manual(
+        str(payload.get("file", "")), str(payload.get("platform", "")), bool(payload.get("done", True))
+    )
+    return web.json_response({"published": published})
+
+
+async def publish_reveal(request: web.Request) -> web.Response:
+    """Ouvre l'explorateur Windows sur le fichier du clip (pour le glisser dans YouTube, TikTok…)."""
+    payload = await _clip_payload(request)
+    path = request.app[PUBLISHER].reveal(str(payload.get("file", "")))
+    subprocess.Popen(["explorer", f"/select,{path}"])  # noqa: S603,S607 - chemin vérifié, dans « Validés »
     return web.json_response({"ok": True})
 
 
@@ -563,6 +582,8 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
             web.post("/api/publish/schedule", publish_schedule),
             web.post("/api/publish/cancel", publish_cancel),
             web.post("/api/publish/retry", publish_retry),
+            web.post("/api/publish/manual", publish_manual),
+            web.post("/api/publish/reveal", publish_reveal),
             web.post("/api/accounts/{platform}/connect", account_connect),
             web.post("/api/accounts/{platform}/disconnect", account_disconnect),
             web.get("/oauth/instagram/done", oauth_instagram_done),
@@ -596,7 +617,8 @@ async def serve(config_dir: Path, bridge: ObsBridge, port: int | None, open_brow
     url = f"http://127.0.0.1:{real_port}/#token={token}"
     app[PUBLIC_URL]["url"] = url
     app[PORT]["port"] = real_port
-    app[PUBLISHER].queue.start()  # reprend les publications programmées
+    if app[PUBLISHER].enabled():
+        app[PUBLISHER].queue.start()  # reprend les publications programmées
 
     bridge.start()
     bridge.send({"type": "ready", "url": url, "version": __version__})

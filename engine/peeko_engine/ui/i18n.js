@@ -79,6 +79,14 @@ const EN = new Map(Object.entries({
   "Créneaux enregistrés": "Time slots saved", "Réessayer": "Retry", "Annuler": "Cancel", "voir": "view",
   "programmé": "scheduled", "envoi…": "uploading…", "traitement…": "processing…", "en ligne": "live",
   "erreur": "error", "annulé": "canceled",
+  "Bientôt disponible": "Coming soon",
+  "Bientôt : Peeko publiera tes clips sur YouTube, TikTok et Instagram en un clic. En attendant, tout reste sur ton PC : tu publies toi-même, Peeko te prépare la vidéo et les textes.":
+    "Coming soon: Peeko will publish your clips to YouTube, TikTok and Instagram in one click. Meanwhile everything stays on your PC: you post yourself, Peeko prepares the video and the texts.",
+  "Publié sur :": "Posted on:", "📂 Afficher le fichier": "📂 Show file", "📋 Copier le titre": "📋 Copy title",
+  "📋 Copier la légende": "📋 Copy caption", "Titre copié": "Title copied", "Légende copiée": "Caption copied",
+  "Publication automatique bientôt disponible : publie le clip toi-même pour l'instant":
+    "Automatic publishing is coming soon: post the clip yourself for now",
+  "Cette plateforme est gérée par la publication automatique": "This platform is handled by automatic publishing",
   "Aucun clip validé pour l'instant : garde des clips dans « Clips à valider ».":
     "No kept clips yet: keep clips in “Clips to review”.",
 
@@ -219,6 +227,8 @@ const PATTERNS = [
   [/^(\d+) erreur\(s\)$/, (m) => `${m[1]} error(s)`],
   [/^Connexion (.+) ouverte dans ton navigateur$/, (m) => `${m[1]} sign-in opened in your browser`],
   [/^(YouTube Shorts|Instagram Reels|TikTok) déconnecté$/, (m) => `${m[1]} disconnected`],
+  [/^(\d+) clip\(s\) validé\(s\), dont (\d+) pas encore publié\(s\) partout\. La publication automatique arrive bientôt : en attendant, glisse la vidéo dans YouTube, TikTok ou Instagram, colle la légende, puis coche la plateforme\.$/,
+    (m) => `${m[1]} kept clip(s), ${m[2]} not posted everywhere yet. Automatic publishing is coming soon: meanwhile, drag the video into YouTube, TikTok or Instagram, paste the caption, then tick the platform.`],
   [/^(\d+) clip\(s\) validé\(s\), dont (\d+) pas encore publié\(s\)\.$/, (m) => `${m[1]} kept clip(s), ${m[2]} not published yet.`],
   [/^Ce clip dépasse la durée autorisée pour ton compte \((\d+) s\)\.$/, (m) => `This clip is longer than your account allows (${m[1]} s).`],
   [/^Prochain créneau \((.*)\)$/, (m) => `Next slot (${m[1]})`],

@@ -387,6 +387,17 @@ Ce qui ressort de la recherche :
   navigateur : toutes les cartes, la liste de validation et l'écran de publication (règles TikTok comprises).
   Les messages d'erreur du moteur restent en français, sauf ceux des pages de connexion.
 
+- **Publication automatique « bientôt disponible » (25/11/2026, ta demande)** : tant que Google, Meta et TikTok
+  n'ont pas validé l'app, rien n'est publié automatiquement et tout reste sur le PC.
+  - La carte « Publication » affiche « Bientôt disponible » ; les boutons de connexion et les créneaux sont
+    cachés. Le moteur refuse la connexion et la programmation, et la file d'envoi ne démarre pas.
+  - **Mode manuel** dans « Publier mes clips » : pour chaque clip validé, un aperçu, la légende pré-remplie
+    (modifiable), « 📂 Afficher le fichier » (ouvre l'explorateur sur la vidéo, à glisser dans
+    YouTube, TikTok ou Instagram), « 📋 Copier le titre », « 📋 Copier la légende », et des cases « Publié sur :
+    YouTube / TikTok / Instagram » que tu coches une fois le clip en ligne (enregistrées dans le `.json` du clip).
+  - **Activer la publication automatique** une fois les apps validées : `"auto_publish": true` dans
+    `apps.json`, ou la variable `PEEKO_AUTO_PUBLISH=1` pour les essais.
+
 ### Sprint 9 — Installeur et partage avec les amis
 - Installeur Windows : plugin + moteur + ffmpeg + téléchargement des modèles IA au premier lancement.
 - Guide de connexion des comptes.

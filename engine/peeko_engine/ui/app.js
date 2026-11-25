@@ -1354,6 +1354,15 @@ function renderAccounts() {
 function renderPublishCard() {
   const publish = state.publish;
   if (!publish) return;
+  const auto = publish.enabled !== false;
+  $("publish-soon").hidden = auto;
+  $("publish-auto").hidden = !auto;
+  $("publish-auto-slots").hidden = !auto;
+  if (!auto) {
+    $("publish-state").textContent = "Bientôt disponible";
+    $("publish-state").className = "chat-state soon";
+    return;
+  }
   const queue = publish.queue || {};
   const parts = [];
   if (queue.current) parts.push(`Envoi sur ${PLATFORM_LABELS[queue.current.platform]}…`);
@@ -1446,6 +1455,15 @@ function jobsLine(clip) {
 
 function renderPublishList() {
   const clips = state.publishData?.clips || [];
+  $("publish-accounts").hidden = !state.publishData?.enabled;
+  if (!state.publishData?.enabled) {
+    const waiting = clips.filter((c) => Object.values(c.published || {}).filter((j) => j.state === "published").length < 3).length;
+    $("publish-summary").textContent = clips.length
+      ? `${clips.length} clip(s) validé(s), dont ${waiting} pas encore publié(s) partout. La publication automatique arrive bientôt : en attendant, glisse la vidéo dans YouTube, TikTok ou Instagram, colle la légende, puis coche la plateforme.`
+      : "Aucun clip validé pour l'instant : garde des clips dans « Clips à valider ».";
+    $("publish-list").replaceChildren(...clips.map(manualItem));
+    return;
+  }
   const waiting = clips.filter((c) => !Object.keys(c.published || {}).length).length;
   $("publish-summary").textContent = clips.length
     ? `${clips.length} clip(s) validé(s), dont ${waiting} pas encore publié(s).`
@@ -1454,6 +1472,7 @@ function renderPublishList() {
 }
 
 function refreshJobs() {
+  if (!state.publishData?.enabled) return;  // mode manuel : rien ne bouge tout seul
   for (const clip of state.publishData?.clips || []) {
     const node = $("publish-list").querySelector(`[data-file="${CSS.escape(clip.file)}"]`);
     node?.querySelector(".jobs")?.replaceWith(jobsLine(clip));
@@ -1658,6 +1677,62 @@ function composer(clip, creator) {
     }
   });
   return panel;
+}
+
+async function copyText(text, what) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = el("textarea", { value: text });  // repli si le presse-papiers est refusé
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  toast(what);
+}
+
+function manualItem(clip) {
+  const titles = clip.titles || {};
+  const title = titles[Object.keys(titles)[0]] || clip.file;
+  const caption = el("textarea", { className: "manual-caption", value: clip.defaults?.tiktok?.caption || title, rows: 4 });
+  const done = el("div", { className: "done-row" }, [
+    el("span", { className: "hint", textContent: "Publié sur :" }),
+    ...["youtube", "tiktok", "instagram"].map((platform) => {
+      const box = el("input", { type: "checkbox", checked: clip.published?.[platform]?.state === "published" });
+      box.addEventListener("change", async () => {
+        try {
+          await api("/api/publish/manual", { method: "POST", body: JSON.stringify({ file: clip.file, platform, done: box.checked }) });
+          await loadPublish();
+        } catch (err) {
+          box.checked = !box.checked;
+          toast(err.message, "error");
+        }
+      });
+      return el("label", { className: "check" }, [box, ` ${PLATFORM_LABELS[platform]}`]);
+    }),
+  ]);
+  const body = el("div", { className: "review-body" }, [
+    el("div", { className: "review-head" }, [
+      el("span", { className: "name", textContent: title, title: clip.file }),
+      el("span", { className: "chip", textContent: `${Math.round(clip.duration || 0)} s` }),
+    ]),
+    caption,
+    el("div", { className: "review-actions" }, [
+      el("button", { type: "button", textContent: "📂 Afficher le fichier", onclick: () => api("/api/publish/reveal", {
+        method: "POST", body: JSON.stringify({ file: clip.file }),
+      }).catch((err) => toast(err.message, "error")) }),
+      el("button", { type: "button", textContent: "📋 Copier le titre", onclick: () => copyText(title, "Titre copié") }),
+      el("button", { type: "button", textContent: "📋 Copier la légende", onclick: () => copyText(caption.value, "Légende copiée") }),
+    ]),
+    done,
+  ]);
+  const item = el("li", { className: "review-item" }, [
+    el("video", { src: publishVideoUrl(clip.file), controls: true, preload: "metadata", playsInline: true }),
+    body,
+  ]);
+  item.dataset.file = clip.file;
+  return item;
 }
 
 async function jobAction(action, file, platform) {

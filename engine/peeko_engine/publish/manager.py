@@ -1,5 +1,10 @@
 """Publication façon « CrossPost » : un écran par clip validé, les 3 plateformes cochées, un clic.
 
+Tant que les apps Peeko ne sont pas validées par Google, Meta et TikTok, la publication automatique est
+« bientôt disponible » : désactivée par défaut (`"auto_publish": true` dans apps.json, ou PEEKO_AUTO_PUBLISH=1,
+pour l'activer). En attendant, tout reste sur le PC : le streamer publie lui-même, Peeko l'aide (textes à
+copier, fichier à retrouver) et il coche les plateformes où le clip est en ligne.
+
 Règles communes aux plateformes (exigées pour leurs validations) :
 - accord explicite du streamer pour CHAQUE clip (bouton « Publier » / « Programmer » + case d'accord) ;
 - confidentialité choisie et visible ; légendes modifiables avant l'envoi ;
@@ -19,8 +24,8 @@ import aiohttp
 
 from .base import caption_for
 from .instagram import InstagramConnector
-from .oauth import PendingLogins
-from .queue import PLATFORMS, PublishError, PublishQueue, next_slot, read_details
+from .oauth import PendingLogins, app_config
+from .queue import PLATFORMS, PublishError, PublishQueue, next_slot, read_details, write_details
 from .tiktok import TikTokConnector
 from .vault import Vault
 from .youtube import YouTubeConnector
@@ -45,6 +50,18 @@ class Publisher:
         self._slots = slots
         self.queue = PublishQueue(validated, self.connectors, live)
 
+    @staticmethod
+    def enabled() -> bool:
+        """Publication automatique ouverte ? (seulement une fois les apps validées par les plateformes)"""
+        if os.environ.get("PEEKO_PUBLISH_MOCK") == "1" or os.environ.get("PEEKO_AUTO_PUBLISH") == "1":
+            return True
+        return app_config().get("auto_publish") is True
+
+    def _require_enabled(self) -> None:
+        if not self.enabled():
+            raise PublishError("Publication automatique bientôt disponible : publie le clip toi-même pour l'instant",
+                               retry=False)
+
     def connector(self, platform: str):
         if platform not in self.connectors:
             raise PublishError("Plateforme inconnue", retry=False)
@@ -59,6 +76,7 @@ class Publisher:
         }
 
     def begin_login(self, platform: str, port: int) -> str:
+        self._require_enabled()
         return self.connector(platform).begin_login(port)
 
     async def finish_login(self, platform: str, query: dict) -> dict:
@@ -158,6 +176,7 @@ class Publisher:
         raise PublishError("Plateforme inconnue", retry=False)
 
     def schedule(self, file: str, request: dict) -> dict:
+        self._require_enabled()
         if request.get("consent") is not True:
             raise PublishError("Coche l'accord avant de publier", retry=False)
         self.video(file)
@@ -187,6 +206,7 @@ class Publisher:
         return details.get("published") or {}
 
     def retry(self, file: str, platform: str) -> dict:
+        self._require_enabled()
         details = read_details(self.video(file).with_suffix(".json")) or {}
         job = (details.get("published") or {}).get(platform)
         if not job or job.get("state") != "error":
@@ -194,6 +214,29 @@ class Publisher:
         self.queue.schedule(file, {platform: job.get("options") or {}}, None)
         return (read_details(self.video(file).with_suffix(".json")) or {}).get("published") or {}
 
+    # --- publication manuelle (en attendant la validation des apps) ---
+
+    def mark_manual(self, file: str, platform: str, done: bool) -> dict:
+        """Le streamer a publié le clip lui-même sur `platform` (ou annule cette coche)."""
+        if platform not in PLATFORMS:
+            raise PublishError("Plateforme inconnue", retry=False)
+        path = self.video(file).with_suffix(".json")
+        details = read_details(path) or {}
+        published = details.setdefault("published", {})
+        job = published.get(platform) or {}
+        if job and not job.get("manual") and job.get("state") in ("scheduled", "uploading", "processing", "published"):
+            raise PublishError("Cette plateforme est gérée par la publication automatique", retry=False)
+        if done:
+            published[platform] = {"state": "published", "manual": True,
+                                   "done_at": datetime.now().astimezone().isoformat(timespec="seconds")}
+        else:
+            published.pop(platform, None)
+        write_details(path, details)
+        return published
+
+    def reveal(self, file: str) -> Path:
+        return self.video(file)
+
     def status(self) -> dict:
-        return {"queue": self.queue.status(),
+        return {"enabled": self.enabled(), "queue": self.queue.status(),
                 "accounts": {k: v["connected"] for k, v in self.accounts().items()}}

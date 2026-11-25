@@ -298,3 +298,28 @@ def test_publisher_requires_consent_and_tiktok_choices(tmp_path, monkeypatch):
     assert published["youtube"]["options"]["publish_at"].endswith(published["tiktok"]["at"][-6:])
     assert published["tiktok"]["at"][11:16] == "18:00" and published["tiktok"]["options"]["allow_comment"] is False
     assert publisher.clips()[0]["defaults"]["tiktok"]["caption"].startswith("T")
+
+
+def test_auto_publishing_is_coming_soon_and_manual_marks_work(tmp_path, monkeypatch, apps):
+    monkeypatch.delenv("PEEKO_PUBLISH_MOCK", raising=False)
+    monkeypatch.delenv("PEEKO_AUTO_PUBLISH", raising=False)
+    apps("http://relay.example")  # apps configurées, mais pas encore validées : pas d'« auto_publish »
+    folder = tmp_path / "Validés"
+    folder.mkdir()
+    (folder / "a.mp4").write_bytes(b"v")
+    (folder / "a.json").write_text(json.dumps({"file": "a.mp4", "titles": {"en": "T"}}), encoding="utf-8")
+    publisher = Publisher(tmp_path, lambda: None, lambda: folder, lambda: False, lambda: ["18:00"])
+    assert publisher.enabled() is False and publisher.status()["enabled"] is False
+    with pytest.raises(PublishError):
+        publisher.begin_login("youtube", 48620)
+    with pytest.raises(PublishError):
+        publisher.schedule("a.mp4", {"consent": True, "platforms": {"youtube": {"privacy": "public", "title": "T"}}})
+    published = publisher.mark_manual("a.mp4", "tiktok", True)
+    assert published["tiktok"]["state"] == "published" and published["tiktok"]["manual"] is True
+    assert publisher.queue.due() == []  # rien n'est envoyé automatiquement
+    assert "tiktok" not in publisher.mark_manual("a.mp4", "tiktok", False)
+    assert publisher.reveal("a.mp4") == folder / "a.mp4"
+    with pytest.raises(PublishError):
+        publisher.reveal("..\a.mp4")
+    monkeypatch.setenv("PEEKO_AUTO_PUBLISH", "1")
+    assert publisher.enabled() is True
