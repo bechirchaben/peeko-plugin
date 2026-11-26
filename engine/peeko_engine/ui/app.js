@@ -195,6 +195,7 @@ async function loadState() {
     if (firstLoad) {
       state.settings = data.settings;
       applyLanguage(data.settings.language || "auto");
+      state.links = data.links || {};
       renderLinks(data.links, data.version);
       if (!data.settings.onboarded) openWizard();
       if (data.links?.guide) {
@@ -625,6 +626,8 @@ function renderLinks(links, version) {
     if (donate[name]) $(`donate-${name}`).href = donate[name];
   }
   $("donate-card").hidden = !donate.buymeacoffee && !donate.bakchich;
+  $("discord-link").hidden = !links?.discord;
+  if (links?.discord) $("discord-link").href = links.discord;
 }
 
 async function loadAudioSources() {
@@ -2056,7 +2059,8 @@ function bindEvents() {
     event.currentTarget.disabled = true;
     try {
       const { path } = await api("/api/support/report", { method: "POST" });
-      toast(`Rapport créé : ${path.split("\\").pop()}`);
+      const file = path.split("\\").pop();
+      toast(state.links?.discord ? `Rapport créé : ${file}. Joins-le à un post dans #bugs sur Discord.` : `Rapport créé : ${file}`);
     } catch (err) {
       toast(err.message, "error");
     } finally {

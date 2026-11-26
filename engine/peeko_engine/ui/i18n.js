@@ -126,6 +126,9 @@ const EN = new Map(Object.entries({
   "Titres par l'IA": "AI titles", "Micro et voix": "Microphone and voice", "Chat Kick": "Kick chat",
   "Besoin d'aide ?": "Need help?", "Soutenir Peeko": "Support Peeko",
   "Peeko est gratuit. Si ça t'aide, un petit don fait plaisir ♥": "Peeko is free. If it helps you, a small donation is appreciated ♥",
+  "Un fichier .zip sur ton PC avec les journaux de Peeko et d'OBS, tes réglages et tes versions (sans tes comptes, tes clips ni le chat). Joins-le à un post dans #bugs sur le Discord de Peeko.":
+    "A .zip file on your PC with Peeko and OBS logs, your settings and versions (without your accounts, clips or chat). Attach it to a post in #bugs on the Peeko Discord.",
+  "Aide, idées et nouvelles versions": "Help, ideas and new releases",
   "Un fichier .zip sur ton PC avec les journaux de Peeko et d'OBS, tes réglages et tes versions (sans tes comptes, tes clips ni le chat). Envoie-le à la personne qui t'aide.":
     "A .zip file on your PC with Peeko and OBS logs, your settings and versions (without your accounts, clips or chat). Send it to the person helping you.",
   "Aide": "Help", "Créer un rapport de bug": "Create a bug report", "Guide d'utilisation": "User guide",
@@ -240,6 +243,7 @@ const EN = new Map(Object.entries({
 }));
 
 const PATTERNS = [
+  [/^Rapport créé : (.+)\. Joins-le à un post dans #bugs sur Discord\.$/, (m) => `Report created: ${m[1]}. Attach it to a post in #bugs on Discord.`],
   [/^Rapport créé : (.+)$/, (m) => `Report created: ${m[1]}`],
   [/^Nouvelle version de Peeko : (.+)$/, (m) => `New Peeko version: ${m[1]}`],
   [/^Télécharger \((.+) (Go|Mo)\)$/, (m) => `Download (${m[1].replace(",", ".")} ${m[2] === "Go" ? "GB" : "MB"})`],

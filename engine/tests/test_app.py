@@ -154,6 +154,17 @@ async def test_state_includes_capture(make_client):
     assert data["settings"]["capture"]["auto_start"] is True
 
 
+def test_site_links_include_discord(monkeypatch):
+    from peeko_engine import app as app_module
+
+    monkeypatch.setattr(app_module, "app_config", lambda: {})
+    assert app_module.site_links()["discord"] == app_module.DISCORD_DEFAULT
+    monkeypatch.setattr(app_module, "app_config", lambda: {"discord": "https://discord.gg/autre"})
+    assert app_module.site_links()["discord"] == "https://discord.gg/autre"
+    monkeypatch.setattr(app_module, "app_config", lambda: {"discord": "https://evil.example/x"})
+    assert "discord" not in app_module.site_links()  # seuls les liens d'invitation Discord
+
+
 async def test_open_link_only_opens_https(make_client, monkeypatch):
     opened = []
     monkeypatch.setattr("peeko_engine.app.webbrowser.open", opened.append)

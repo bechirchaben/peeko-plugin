@@ -184,6 +184,11 @@ DONATE_DEFAULTS = {
 }
 
 
+# Serveur Discord de la communauté (modifiable dans apps.json → "discord")
+DISCORD_DEFAULT = "https://discord.gg/ZXZQdCDD3h"
+DISCORD_PREFIXES = ("https://discord.gg/", "https://discord.com/invite/")
+
+
 def site_links() -> dict:
     """Liens vers le site public de Peeko (guide), s'il est renseigné dans apps.json."""
     site = str(app_config().get("site_url") or "").rstrip("/")
@@ -191,6 +196,9 @@ def site_links() -> dict:
     donate = {k: v for k, v in {**DONATE_DEFAULTS, **(config.get("donate") or {})}.items()
               if k in DONATE_DEFAULTS and str(v).startswith("https://")}
     links: dict = {"donate": donate}
+    discord = str(config.get("discord") or DISCORD_DEFAULT)
+    if discord.startswith(DISCORD_PREFIXES):
+        links["discord"] = discord
     if site.startswith("https://"):
         links.update(guide=f"{site}/guide.html", guide_fr=f"{site}/guide-fr.html")
     return links
