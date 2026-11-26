@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "peeko-engine"
-version = "0.1.1"
+version = "0.1.2"
 description = "Moteur de Peeko : interface de l'onglet OBS, réglages, détection et montage des clips"
 requires-python = ">=3.12"
 dependencies = ["aiohttp>=3.10",

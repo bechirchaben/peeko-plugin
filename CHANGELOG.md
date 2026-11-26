@@ -6,6 +6,18 @@ cours sur Discord : écris-la ici avant de lancer l'annonce.
 Format : `## <version>` (avec la date si tu veux), des puces en français, puis une sous-section
 `### English` facultative avec les mêmes puces en anglais.
 
+## 0.1.2 — 26/11/2026
+
+- Nouveau : un lien vers le Discord de Peeko en bas du dock, pour demander de l'aide, proposer des idées et
+  suivre les nouvelles versions.
+- « Signaler un bug » indique maintenant où envoyer le rapport : dans #bugs sur le Discord.
+
+### English
+
+- New: a link to the Peeko Discord at the bottom of the dock, to get help, suggest ideas and follow new
+  releases.
+- “Report a bug” now tells you where to send the report: #bugs on the Discord.
+
 ## 0.1.1 — 26/11/2026
 
 - Correction : après une mise à jour, le dock Peeko pouvait s'afficher cassé (mauvaises couleurs, mise en page

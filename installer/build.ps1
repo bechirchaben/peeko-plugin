@@ -1,4 +1,4 @@
-# Construit l'installeur de Peeko : plugin (CMake) + moteur (PyInstaller) + installeur (Inno Setup).
+﻿# Construit l'installeur de Peeko : plugin (CMake) + moteur (PyInstaller) + installeur (Inno Setup).
 # Usage : powershell -ExecutionPolicy Bypass -File installer\build.ps1
 # Prérequis : Visual Studio 2022 (C++), CMake, engine\.venv avec « pip install -e engine[dev] pyinstaller »,
 #             Inno Setup 6 (https://jrsoftware.org/isinfo.php, gratuit).

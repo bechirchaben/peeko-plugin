@@ -520,6 +520,8 @@ Ce qui ressort de la recherche :
   versions s'annoncent avec `community/announce.py`, qui poste la section de `CHANGELOG.md` dans `#annonces`
   (ou `#versions-test` avec `--test`) via un webhook. Les adresses des webhooks restent dans
   `community/webhooks.local.json`, ignoré par git.
+- **Version 0.1.2 (26/11)** : lien vers le Discord en bas du dock ; « Signaler un bug » renvoie vers #bugs.
+  L'installeur est hébergé sur Google Drive (lien dans `site/version.json`, repris par `announce.py`).
 
 ## Plus tard
 - Twitch et YouTube Live comme sources.
