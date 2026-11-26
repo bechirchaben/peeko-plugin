@@ -27,6 +27,7 @@ import urllib.request
 API = os.environ.get("PEEKO_DISCORD_API", "https://discord.com/api/v10")  # surchargé par les tests
 
 BUYMEACOFFEE = "https://buymeacoffee.com/0.bach"
+DOWNLOAD_FOLDER = "https://drive.google.com/drive/folders/1cwAAWtwbU1LgPNJVpAZpcuikQEuUeDTH?usp=sharing"  # dossier Google Drive public avec tous les installeurs
 BAKCHICH = "https://ba9chich.com/fr/bach"
 
 # --- permissions Discord (bits) ---
@@ -448,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
             pass
     parser = argparse.ArgumentParser(description="Prépare le serveur Discord de la communauté Peeko.")
     parser.add_argument("--guild", help="identifiant du serveur (seulement si le bot est sur plusieurs serveurs)")
-    parser.add_argument("--download-url", default="", help="lien de téléchargement de l'installeur (https://…)")
+    parser.add_argument("--download-url", default=DOWNLOAD_FOLDER, help="lien de téléchargement de l'installeur (https://…)")
     parser.add_argument("--site-url", default="", help="adresse du site de Peeko, pour le lien du guide")
     parser.add_argument("--dry-run", action="store_true", help="montre ce qui serait fait, sans rien changer")
     args = parser.parse_args(argv)

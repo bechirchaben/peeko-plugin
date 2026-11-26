@@ -34,6 +34,9 @@ SITE_VERSION = ROOT / "site" / "version.json"
 WEBHOOKS = Path(__file__).resolve().parent / "webhooks.local.json"
 ANNOUNCED = Path(__file__).resolve().parent / "announced.local.json"
 
+# Dossier Google Drive public avec tous les installeurs : lien permanent, ajouté à chaque annonce
+DOWNLOAD_FOLDER = "https://drive.google.com/drive/folders/1cwAAWtwbU1LgPNJVpAZpcuikQEuUeDTH?usp=sharing"
+
 WEBHOOK_PREFIXES = ("https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/",
                     "https://canary.discord.com/api/webhooks/", "https://ptb.discord.com/api/webhooks/")
 TARGETS = {
@@ -82,8 +85,13 @@ def build_message(version: str, french: str, english: str, download_url: str, te
     howto = ("Pour mettre à jour : ferme OBS, lance le nouvel installeur, rouvre OBS. Tes réglages et tes clips "
              "sont gardés.\nTo update: close OBS, run the new installer, reopen OBS. Your settings and clips "
              "are kept.")
+    links = []
     if download_url:
-        howto = f"📥 **Télécharger · Download** : <{download_url}>\n\n" + howto
+        links.append(f"📥 **Télécharger · Download** : <{download_url}>")
+    if DOWNLOAD_FOLDER and DOWNLOAD_FOLDER != download_url:
+        links.append(f"📁 Toutes les versions · All versions : <{DOWNLOAD_FOLDER}>")
+    if links:
+        howto = "\n".join(links) + "\n\n" + howto
     # pas de flag SUPPRESS_EMBEDS : il masquerait aussi nos encadrés ; le lien entre <> n'a déjà pas d'aperçu
     return {"content": howto, "embeds": embeds, "allowed_mentions": {"parse": []}, "username": "Peeko"}
 
