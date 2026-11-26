@@ -23,3 +23,6 @@ spikes/*.log
 engine/dist/
 engine/build/
 dist/
+
+# Secrets et état local des scripts Discord
+community/*.local.json

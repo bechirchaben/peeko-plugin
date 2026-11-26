@@ -91,7 +91,18 @@ def self_test() -> dict:
         "pillow": PIL.__version__,
         "vosk": bool(vosk.Model),
         "h264_encoder": pick_encoder(),
+        "models": models_check(),
     }
+
+
+def models_check() -> dict:
+    """Le module des modèles d'IA marche dans la version installée (sans rien télécharger)."""
+    import tempfile
+
+    from .models import ModelStore
+
+    with tempfile.TemporaryDirectory() as folder:
+        return {name: info["state"] for name, info in ModelStore(Path(folder)).status("medium").items()}
 
 
 def obs_log_dir() -> Path:

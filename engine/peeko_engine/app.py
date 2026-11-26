@@ -94,7 +94,7 @@ async def guard(request: web.Request, handler):
         return json_error(403, "Jeton Peeko manquant ou invalide")
     try:
         response = await handler(request)
-        if request.path.startswith("/ui/"):
+        if request.path.startswith("/ui/") and "Cache-Control" not in response.headers:
             # après une mise à jour, le dock d'OBS doit recharger l'interface (pas l'ancienne en cache)
             response.headers["Cache-Control"] = "no-cache"
         return response
@@ -117,8 +117,35 @@ async def guard(request: web.Request, handler):
 # --- pages ---
 
 
-async def index(request: web.Request) -> web.FileResponse:
-    return web.FileResponse(UI_DIR / "index.html", headers={"Cache-Control": "no-store"})
+def ui_version() -> str:
+    """Empreinte des fichiers de l'interface : elle change à chaque mise à jour de Peeko."""
+    import hashlib
+
+    digest = hashlib.sha1()
+    for path in sorted(UI_DIR.iterdir()):
+        if path.is_file():
+            digest.update(path.name.encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:10]
+
+
+UI_VERSION = ui_version()
+
+
+async def index(request: web.Request) -> web.Response:
+    """La page pointe vers /ui-<empreinte>/ : après une mise à jour, le dock d'OBS ne peut pas réutiliser
+    d'anciens fichiers gardés en cache (l'adresse a changé). Les imports relatifs (./i18n.js) suivent."""
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8").replace('"/ui/', f'"/ui-{UI_VERSION}/')
+    return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+async def versioned_ui(request: web.Request) -> web.FileResponse:
+    name = request.match_info["name"]
+    path = (UI_DIR / name).resolve()
+    if path.parent != UI_DIR.resolve() or not path.is_file():
+        raise web.HTTPNotFound()
+    # même contenu tant que l'empreinte ne change pas : on peut le garder en cache longtemps
+    return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 # --- API ---
@@ -636,6 +663,7 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
         [
             web.get("/", index),
             web.static("/ui", UI_DIR, append_version=False),
+            web.get(r"/ui-{version:[0-9a-f]{10}}/{name}", versioned_ui),
             web.get("/api/state", get_state),
             web.put("/api/settings", put_settings),
             web.get("/api/obs/scenes", get_scenes),

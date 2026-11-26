@@ -31,7 +31,7 @@ def default_clips_dir() -> str:
 
 
 def normalize_kick_slug(value: str) -> str:
-    """Accepte « heyitsbach », « kick.com/heyitsbach » ou l'URL complète."""
+    """Accepte « ma-chaine », « kick.com/ma-chaine » ou l'URL complète."""
     text = value.strip()
     if not text:
         return ""
@@ -43,7 +43,7 @@ def normalize_kick_slug(value: str) -> str:
 
 
 def normalize_twitch_login(value: str) -> str:
-    """Accepte « heyitsbach », « twitch.tv/heyitsbach » ou l'URL complète."""
+    """Accepte « ma-chaine », « twitch.tv/ma-chaine » ou l'URL complète."""
     text = value.strip()
     if not text:
         return ""

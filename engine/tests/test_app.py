@@ -243,6 +243,14 @@ async def test_update_checker(aiohttp_server, monkeypatch, tmp_path):
 
 
 async def test_ui_files_are_not_cached(make_client):
+    import re
+
     client = await make_client()
     resp = await client.get("/ui/style.css")
     assert resp.status == 200 and resp.headers["Cache-Control"] == "no-cache"
+    page = await (await client.get("/")).text()
+    version = re.search(r'"/ui-([0-9a-f]{10})/style\.css"', page).group(1)  # adresse qui change à chaque version
+    assert '"/ui/' not in page
+    assert (await client.get(f"/ui-{version}/app.js")).status == 200
+    assert (await client.get(f"/ui-{version}/i18n.js")).status == 200  # import relatif de app.js
+    assert (await client.get(f"/ui-{version}/..%5Capp.py")).status == 404

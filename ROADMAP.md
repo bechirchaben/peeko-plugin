@@ -507,6 +507,20 @@ Ce qui ressort de la recherche :
   décliné en `ui/logo.png` (256 px : en-tête, assistant, onglet), `site/icon.png` (512 px) et
   `installer/peeko.ico` (16 à 256 px : installeur, désinstallation, `peeko-engine.exe`).
 
+- **Version 0.1.1 (26/11)** : premier essai de l'installeur dans OBS, page cassée. Le dock gardait en cache
+  l'ancienne feuille de style et les anciens scripts : vert, mise en page sans style, traductions à moitié,
+  modèles d'IA invisibles. Correctif : l'interface est servie sous `/ui-<empreinte>/`, une adresse qui change à
+  chaque version, donc un ancien cache ne peut plus servir. Ses fichiers peuvent ensuite rester en cache sans
+  risque. L'auto-test vérifie aussi la liste des modèles d'IA.
+  Vérifié : l'installeur ne contient aucune donnée perso. La chaîne et les réglages affichés venaient du profil
+  Windows (`%APPDATA%\obs-studio\plugin_config\peeko`), partagé entre la version de développement et la version
+  installée.
+- **Communauté Discord (26/11)** : serveur « Peeko Plugin » préparé par `community/discord_setup.py` (rôles,
+  salons, forums d'aide, de bugs et d'idées, catégorie Testeurs, messages d'accueil FR/EN). Les nouvelles
+  versions s'annoncent avec `community/announce.py`, qui poste la section de `CHANGELOG.md` dans `#annonces`
+  (ou `#versions-test` avec `--test`) via un webhook. Les adresses des webhooks restent dans
+  `community/webhooks.local.json`, ignoré par git.
+
 ## Plus tard
 - Twitch et YouTube Live comme sources.
 - Détection du rire par un modèle audio (pas seulement le volume).

@@ -50,3 +50,4 @@ if (-not $iscc) { throw "Inno Setup 6 introuvable : installe-le (winget install 
 & $iscc "/DAppVersion=$version" (Join-Path $PSScriptRoot 'peeko.iss')
 if ($LASTEXITCODE -ne 0) { throw "La création de l'installeur a échoué." }
 Write-Host "Installeur prêt : $(Join-Path $root "dist\Peeko-Setup-$version.exe")"
+Write-Host "Pour l'annoncer sur Discord (après avoir rempli CHANGELOG.md) : python community\announce.py"
