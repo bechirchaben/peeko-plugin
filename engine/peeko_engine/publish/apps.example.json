@@ -10,5 +10,10 @@
   },
   "meta": {
     "app_id": "1234567890"
+  },
+  "auto_publish": false,
+  "donate": {
+    "buymeacoffee": "https://buymeacoffee.com/0.bach",
+    "bakchich": "https://ba9chich.com/fr/bach"
   }
 }

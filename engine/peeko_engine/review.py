@@ -275,8 +275,13 @@ class ClipReview:
             state = self.writer.state if self.writer.state in ("downloading", "loading") else "writing"
         elif self._queue and self._capture.active:
             state = "waiting"
+        try:
+            to_sort = sum(s["clips"] for s in self.sessions())
+        except OSError:
+            to_sort = 0
         return {
             "state": state,
+            "to_sort": to_sort,
             "queue": len(self._queue),
             "current": self.current,
             "written": self.written,

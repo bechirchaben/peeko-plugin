@@ -66,7 +66,12 @@ class ClipPlan:
         return seen
 
 
-def moment_window(reason: str, position: float, before: float, after: float) -> tuple[float, float]:
+def moment_window(reason: str, position: float, before: float, after: float,
+                  last_seconds: float | None = None) -> tuple[float, float]:
+    """Fenêtre voulue autour d'un moment. `last_seconds` : clip à la main limité aux dernières secondes."""
+    if last_seconds and (reason in MANUAL or reason == "voice"):
+        end = position + (VOICE_AFTER if reason == "voice" else 0.0)
+        return end - last_seconds, end
     if reason == "voice":
         return position - before - MANUAL_EXTRA_BEFORE, position + VOICE_AFTER
     if reason in MANUAL:
@@ -81,6 +86,7 @@ def plan_clips(
     after: float,
     max_length: float,
     skipped: list[dict] | None = None,
+    last_seconds: float | None = None,
 ) -> list[ClipPlan]:
     """Fenêtres à garder dans un fichier brut de `duration` secondes, d'après son .json.
 
@@ -91,10 +97,14 @@ def plan_clips(
     windows: list[ClipPlan] = []
     for moment in info.get("moments") or []:
         position = duration - float(moment.get("seconds_before_end", 0.0))
-        wanted_start, wanted_end = moment_window(str(moment.get("reason")), position, before, after)
+        reason = str(moment.get("reason"))
+        wanted_start, wanted_end = moment_window(reason, position, before, after, last_seconds)
         wanted = wanted_end - wanted_start
         start, end = max(0.0, wanted_start), min(duration, wanted_end)
-        if start == 0.0 and wanted_start < 0.0:
+        only_before = bool(last_seconds) and (reason in MANUAL or reason == "voice")
+        if only_before:
+            pass  # « dernières secondes » : jamais de vidéo après le moment, quitte à faire un clip plus court
+        elif start == 0.0 and wanted_start < 0.0:
             end = min(duration, wanted)
         elif end == duration and wanted_end > duration:
             start = max(0.0, duration - wanted)

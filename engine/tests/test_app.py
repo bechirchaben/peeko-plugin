@@ -154,6 +154,18 @@ async def test_state_includes_capture(make_client):
     assert data["settings"]["capture"]["auto_start"] is True
 
 
+async def test_open_link_only_opens_https(make_client, monkeypatch):
+    opened = []
+    monkeypatch.setattr("peeko_engine.app.webbrowser.open", opened.append)
+    client = await make_client()
+    resp = await client.post("/api/open-link", headers=auth(), json={"url": "https://buymeacoffee.com/0.bach"})
+    assert resp.status == 200 and opened == ["https://buymeacoffee.com/0.bach"]
+    for bad in ("file:///C:/Windows/system32/calc.exe", "javascript:alert(1)", "http://example.com"):
+        assert (await client.post("/api/open-link", headers=auth(), json={"url": bad})).status == 400
+    assert (await client.post("/api/open-link", json={"url": "https://x.com"})).status == 403  # jeton obligatoire
+    assert len(opened) == 1
+
+
 async def test_publish_api_and_localized_oauth_pages(make_client, monkeypatch, tmp_path):
     monkeypatch.setenv("PEEKO_PUBLISH_MOCK", "1")
     client = await make_client()
@@ -171,3 +183,66 @@ async def test_publish_api_and_localized_oauth_pages(make_client, monkeypatch, t
     assert settings["language"] == "auto"
     resp = await client.put("/api/settings", headers=auth(), json={**settings, "language": "de"})
     assert resp.status == 400
+
+
+def test_logs_hide_tokens_and_report_excludes_accounts(tmp_path, monkeypatch):
+    import zipfile
+
+    from peeko_engine.support import build_report, redact
+
+    assert "abc123" not in redact("mode autonome : http://127.0.0.1:48620/#token=abc123")
+    assert "s3cr3t" not in redact('{"access_token": "s3cr3t", "x": 1}') and "Bearer ***" in redact("Bearer s3cr3t")
+    config = tmp_path / "cfg"
+    (config / "logs").mkdir(parents=True)
+    (config / "logs" / "engine.log").write_text("INFO prêt http://127.0.0.1:1/#token=zzz\n", encoding="utf-8")
+    (config / "settings.json").write_text('{"kick_slug": "heyitsbach"}', encoding="utf-8")
+    (config / "accounts.bin").write_bytes(b"secret")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    obs_logs = tmp_path / "appdata" / "obs-studio" / "logs"
+    obs_logs.mkdir(parents=True)
+    (obs_logs / "2026-11-25 20-00-00.txt").write_text("OBS log", encoding="utf-8")
+    report = build_report(config, tmp_path / "Rapports", {"obs": {"connected": False}})
+    with zipfile.ZipFile(report) as archive:
+        names = archive.namelist()
+        assert "logs/engine.log" in names and "obs/2026-11-25 20-00-00.txt" in names and "system.json" in names
+        assert not any("accounts" in n for n in names)
+        assert "zzz" not in archive.read("logs/engine.log").decode("utf-8")
+
+
+async def test_update_checker(aiohttp_server, monkeypatch, tmp_path):
+    import json as _json
+
+    import aiohttp
+    from aiohttp import web
+
+    from peeko_engine import updates
+
+    payload = {"version": "9.0.0", "url": "https://example.com/Peeko-Setup-9.0.0.exe", "notes": "Nouveautés"}
+
+    async def version(request):
+        return web.json_response(payload)
+
+    app = web.Application()
+    app.router.add_get("/version.json", version)
+    server = await aiohttp_server(app)
+    base = str(server.make_url("")).rstrip("/")
+    monkeypatch.setattr(updates, "app_config", lambda: {"site_url": base.replace("http://", "https://")})
+    async with aiohttp.ClientSession() as session:
+        class Http:  # le vrai site est en HTTPS ; ici on redirige vers le faux serveur en HTTP
+            def get(self, url, **kw):
+                return session.get(url.replace("https://", "http://"), **kw)
+
+        checker = updates.UpdateChecker(lambda: Http())
+        assert (await checker.check())["version"] == "9.0.0"
+        payload["version"] = "0.0.1"
+        assert await checker.check() is None and checker.status() is None
+    assert updates.newer("0.2.0", "0.1.9") and not updates.newer("0.1.0", "0.1.0")
+    monkeypatch.setattr(updates, "app_config", lambda: {})
+    assert await updates.UpdateChecker(lambda: None).check() is None  # pas de site : aucune requête
+    _json.dumps(payload)
+
+
+async def test_ui_files_are_not_cached(make_client):
+    client = await make_client()
+    resp = await client.get("/ui/style.css")
+    assert resp.status == 200 and resp.headers["Cache-Control"] == "no-cache"

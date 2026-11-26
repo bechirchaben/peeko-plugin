@@ -158,13 +158,16 @@ class TitleWriter:
             return
         from huggingface_hub import snapshot_download  # installé avec faster-whisper
 
-        try:  # déjà téléchargé : pas besoin d'Internet
+        from .models import ModelMissing
+
+        try:  # jamais de téléchargement ici : le streamer le lance lui-même (Réglages › Modèles d'IA)
             path = Path(snapshot_download(MODEL_REPO, local_files_only=True))
-        except Exception:
-            self.state = "downloading"
-            path = Path(snapshot_download(MODEL_REPO))
+        except Exception as exc:
+            raise ModelMissing("modèle des titres pas encore téléchargé (Réglages › Modèles d'IA)") from exc
         self.state = "loading"
-        cuda = ctranslate2.get_cuda_device_count() > 0
+        from .subtitles import gpu_available
+
+        cuda = gpu_available()
         self._generator = ctranslate2.Generator(
             str(path),
             device="cuda" if cuda else "cpu",

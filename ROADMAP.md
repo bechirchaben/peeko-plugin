@@ -404,6 +404,109 @@ Ce qui ressort de la recherche :
 - Logs et bouton « envoyer un rapport de bug ».
 - ✅ Fini quand : un ami installe Peeko seul et fait un live avec.
 
+#### Avancement du Sprint 9 (25/11/2026)
+- **Moteur figé** (`engine/packaging/peeko-engine.spec`, PyInstaller) : `peeko-engine.exe` + `_internal\`, environ
+  325 Mo, sans Python à installer. Le plugin le cherchait déjà dans `plugins\peeko\engine\` quand il n'y a pas
+  de `dev.json`. Pièges réglés :
+  - le Python d'Anaconda range `ffi`, `ssl`… dans `Libraryin`, d'où le PATH ajouté pendant la construction ;
+  - les modèles d'IA ne sont pas inclus : ils sont téléchargés au premier usage, comme avant.
+- **Auto-test** `peeko-engine.exe --self-test` : charge numpy, PyAV, Vosk, Whisper, CTranslate2, Pillow, et
+  détecte l'encodeur H.264. Il passe avec un PATH minimal, comme chez un ami sans Python (encodeur `h264_amf`
+  sur ton PC).
+- **Carte NVIDIA** : cuBLAS (environ 500 Mo) n'est pas livré. Sans lui, Peeko reste sur le processeur au lieu de
+  planter, grâce à une vérification de `cublas64_12.dll` avant d'utiliser la carte. Un « pack NVIDIA »
+  téléchargeable reste à faire, pour que les amis équipés profitent de leur carte.
+- **Installeur** (`installer/peeko.iss`, Inno Setup 6, gratuit, en français et en anglais) :
+  - installe dans `C:\ProgramData\obs-studio\plugins\peeko\` (plugin, `data\`, `engine\`) ;
+  - demande de fermer OBS et prévient s'il n'est pas installé ;
+  - repart d'un moteur propre à chaque mise à jour ;
+  - la désinstallation garde les réglages et les clips du streamer.
+- **Construction en une commande** : `installer/build.ps1` fait le plugin, le moteur, l'auto-test puis
+  l'installeur, et produit `dist/Peeko-Setup-<version>.exe`.
+- **Journaux** : `plugin_config/peeko/logs/engine.log`, 3 fichiers de 2 Mo au plus, jetons masqués. Ça a été
+  vérifié : l'adresse avec le jeton apparaît en `token=***`.
+- **Rapport de bug** (carte « Aide ») : un .zip dans `<dossier des clips>/Rapports`, avec les journaux de Peeko et
+  d'OBS, les réglages, les versions et le matériel. Il ne contient jamais les comptes, les clips ni le chat.
+  Rien n'est envoyé : le streamer le transmet lui-même.
+- **Guide d'utilisation** : `site/guide-fr.html` et `site/guide.html` (installation, premiers réglages, live,
+  tri, publication manuelle, dépannage, désinstallation). Le lien « Guide d'utilisation » de la carte Aide
+  apparaît dès que `site_url` est renseigné.
+- **Testé le 25/11** :
+  - installeur construit avec Inno Setup 6.7.4 (`dist/Peeko-Setup-0.1.0.exe`, 82,7 Mo) ;
+  - installé sur ton PC avec `dev.json` mis de côté : OBS a lancé le moteur installé (`"frozen": true` dans le
+    rapport de bug), connecté à OBS, commande vocale prête, rapport de bug créé depuis le dock ;
+  - `dev.json` remis ensuite.
+- **Reste à faire** :
+  - essayer une capture et un montage complets avec la version installée, puis sur le PC d'un ami ;
+  - le pack NVIDIA ;
+  - signer l'exécutable (sinon Windows SmartScreen affiche « éditeur inconnu »).
+
+#### Améliorations avant les tests entre amis (26/11/2026, tes demandes)
+- **Interface épurée** : 4 onglets.
+  - Live : capture, gros bouton ✂ Clip !, détecteurs sur une ligne chacun, seuil.
+  - Clips : montage, clips à valider (badge avec le nombre de clips à trier), publication.
+  - Réglages : sections repliables.
+  - Aide.
+  Les longs textes d'aide sont devenus des icônes ⓘ, avec une infobulle.
+- **Thème orange** : fond #121212, cartes #1C1C1C, accent #FF7A1A ; le vert reste pour les états « OK ».
+  Il y a un emplacement pour ton logo (`ui/logo.png`, en haut à gauche et dans l'assistant ; il est caché tant
+  que le fichier manque).
+- **Sous-titres** : un interrupteur bien visible, « Ajouter des sous-titres aux clips ». Les options se cachent
+  quand il est coupé.
+- **« Quand tu appuies sur Clip »** : au choix « Les dernières secondes » (15 à 90 s, écrit tout de suite, sans
+  attendre la suite du live) ou « Avant et après » (comme avant). Ça vaut pour le raccourci, le bouton et
+  « Peeko clip » ; les moments détectés automatiquement gardent leurs secondes avant et après.
+- **Dons** : boutons PayPal et Bakchich dans l'onglet Aide, affichés seulement quand les liens sont dans
+  `apps.json` → `"donate"`.
+- **Modèles d'IA** : plus aucun téléchargement automatique.
+  - Réglages › Modèles d'IA : taille, bouton « Télécharger », barre de progression. Une bannière dans l'onglet
+    Clips prévient si les sous-titres ou les titres sont activés sans modèle.
+  - Sans modèle, le clip est monté sans sous-titres et une notification l'explique.
+  - Piège corrigé : huggingface_hub 2.4 croit « incomplets » les modèles Whisper partiels de faster-whisper. On
+    vérifie donc avec faster-whisper lui-même.
+- **Pack NVIDIA** : `nvidia-cublas-cu12`, roue officielle de PyPI, environ 550 Mo, empreinte SHA-256 vérifiée.
+  Seules les deux DLL sont extraites dans `plugin_config/peeko/models/nvidia`. Il est proposé seulement si une
+  carte NVIDIA est présente.
+- **Premier lancement guidé** : bienvenue et langue, chaîne, mode de clip, sous-titres et titres avec les
+  téléchargements, puis ouverture de Réglages › Scènes. Le réglage `onboarded` se met à vrai à la fin. Les
+  installations déjà configurées ne voient pas l'assistant.
+- **Mises à jour** : Peeko lit `<site>/version.json` au démarrage puis toutes les 12 h. Si la version est plus
+  récente, un bandeau « Nouvelle version » s'affiche avec le lien. Le fichier modèle est dans `site/version.json`.
+- **SmartScreen** : l'explication « Informations complémentaires › Exécuter quand même » est dans les guides FR
+  et EN. Les téléchargements et la vérification des mises à jour sont décrits dans la politique de
+  confidentialité.
+- **Chat Kick officiel** (étude du 26/11, sources officielles) :
+  - l'API publique ne donne le chat en temps réel que par **webhook**, vers une seule URL HTTPS publique par app ;
+  - il n'existe pas de WebSocket officiel : c'est « sur la feuille de route » depuis février 2025, et de retour
+    en attente depuis novembre 2025 ;
+  - il n'y a pas non plus d'API officielle pour les clips.
+  Passer au chat officiel demande donc un serveur central : un Cloudflare Worker reçoit les webhooks et les
+  renvoie à chaque PC par WebSocket (Durable Objects). C'est gratuit jusqu'à environ 10 à 20 streamers actifs
+  par jour, puis environ 5 $/mois.
+  **Décision à prendre avant la sortie publique.** Pour les tests entre amis, on garde le WebSocket actuel. À
+  faire en parallèle : demander par écrit à developers@kick.com si sa lecture est autorisée.
+- **Testé** : 178 tests ; l'interface, l'assistant et l'anglais ont été vérifiés dans le navigateur.
+
+- **Retour du 26/11 sur la refonte** : « couleurs moches, navigation pas bonne ».
+  - **Couleurs neutres façon OBS** : gris (#1D1D1F, #262629), texte blanc cassé, bouton principal clair. L'orange
+    disparaît.
+  - **Une seule page, sans onglets** :
+    - **Capture** : le bouton ✂ Clip !, le test, puis le chat, le micro et la voix sur une ligne chacun ;
+    - **Clips** : trois lignes, Montage (Monter), À trier (avec compteur, Trier) et Publier ;
+    - **Réglages** : une seule carte, avec des sections repliées par défaut (Chaîne, Scènes, Clips,
+      Sous-titres, Titres par l'IA, Modèles d'IA, Micro et voix, Chat Kick, Dossier, Détection automatique) ;
+    - en bas, des liens discrets : Signaler un bug, Guide, dons et version.
+  - Vérifié dans un dock étroit et en grand : rien ne déborde.
+
+- **Dons (26/11)** : ☕ Buy Me a Coffee (`buymeacoffee.com/0.bach`) et ♥ Bakchich (`ba9chich.com/fr/bach`),
+  en bas de la page. Ces liens sont inclus par défaut et peuvent être changés dans `apps.json` → `"donate"`.
+  Tous les liens externes (dons, guide, mise à jour, conditions des plateformes) passent par le moteur, qui les
+  ouvre dans le navigateur de Windows (`/api/open-link`, HTTPS seulement), parce que le dock d'OBS n'ouvre pas
+  de nouvel onglet.
+- **Logo** (le chaton, `plugin-obs/peeko_logo.png`) : il est recadré en carré sur fond transparent et
+  décliné en `ui/logo.png` (256 px : en-tête, assistant, onglet), `site/icon.png` (512 px) et
+  `installer/peeko.ico` (16 à 256 px : installeur, désinstallation, `peeko-engine.exe`).
+
 ## Plus tard
 - Twitch et YouTube Live comme sources.
 - Détection du rire par un modèle audio (pas seulement le volume).

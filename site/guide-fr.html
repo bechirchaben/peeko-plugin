@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Peeko – Guide d'utilisation</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="icon.png">
+</head>
+<body>
+  <header>
+    <a class="brand" href="./">Peeko</a>
+    <nav><a href="guide.html">English</a><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms of Service</a></nav>
+  </header>
+  <main>
+    <h1>Guide d'utilisation</h1>
+
+    <h2>1. Installer</h2>
+    <ol>
+      <li>Installe <a href="https://obsproject.com">OBS Studio</a> 31 ou plus récent (Windows 10 ou 11).</li>
+      <li>Ferme OBS, lance <strong>Peeko-Setup.exe</strong> et suis les étapes (droits administrateur demandés).
+        Si Windows affiche « Windows a protégé votre ordinateur » (SmartScreen) : clique sur
+        <em>Informations complémentaires</em>, puis <em>Exécuter quand même</em>. Ce message apparaît pour les logiciels
+        récents qui n'ont pas encore de signature payante ; Peeko ne contient rien de dangereux.</li>
+      <li>Ouvre OBS, puis le menu <strong>Docks › Peeko</strong>. Le bouton ↗ ouvre Peeko en grand dans ton navigateur.</li>
+    </ol>
+    <p class="note">Au premier lancement, un assistant te guide (chaîne, clips, sous-titres, scènes). Les modèles d'IA
+      se téléchargent seulement quand tu cliques sur <em>Télécharger</em> (Réglages › Modèles d'IA) : sous-titres
+      (0,5 à 3 Go), titres (4 Go) et, si tu as une carte NVIDIA, le pack NVIDIA (550 Mo) qui rend tout bien plus rapide.
+      Après ça, tout marche sans Internet.</p>
+
+    <h2>2. Premier réglage (5 minutes)</h2>
+    <ol>
+      <li><strong>Chaîne</strong> : choisis Kick ou Twitch et indique ta chaîne. Elle apparaît dans le badge des clips.</li>
+      <li><strong>Scènes</strong> : pour chaque scène, choisis « Jeu (caméra + jeu) » ou « Plein écran ». En mode jeu,
+        clique sur la scène, choisis la source de ta webcam et celle du jeu, ajuste la part de la caméra, puis Valider.</li>
+      <li><strong>Micro</strong> : choisis ton micro. Il sert à repérer tes cris et tes rires.</li>
+      <li><strong>Raccourci</strong> : Paramètres d'OBS › Raccourcis › « Peeko : Clip ! ».</li>
+      <li>Fais un essai : <em>Démarrer un test</em>, parle un peu, clique sur <em>✂ Clip !</em>, attends 30 s,
+        <em>Arrêter</em>. Le clip monté apparaît dans <em>Clips à valider</em>.</li>
+    </ol>
+
+    <h2>3. Pendant le live</h2>
+    <ul>
+      <li>La capture verticale démarre et s'arrête toute seule avec le live.</li>
+      <li>Peeko repère les moments forts : rires et pics du chat (Kick), cris au micro, clips des viewers.</li>
+      <li>Pour forcer un clip : le raccourci, le bouton <em>✂ Clip !</em> ou dis « <strong>Peeko clip</strong> ».</li>
+    </ul>
+
+    <h2>4. Après le live</h2>
+    <ol>
+      <li>Le montage se lance tout seul : badge de ta chaîne, sous-titres (derja et arabe traduits en anglais).</li>
+      <li>L'IA propose un titre, une description et des hashtags pour chaque clip.</li>
+      <li><strong>Clips à valider › Ouvrir la liste</strong> : regarde chaque clip, corrige les textes, puis
+        <em>✓ Garder</em> (rangé dans le dossier <code>Validés</code>) ou <em>✗ Jeter</em> (supprimé).</li>
+    </ol>
+
+    <h2>5. Publier</h2>
+    <p>La publication automatique sur YouTube, TikTok et Instagram arrive bientôt (elle attend la validation de
+      l'app par chaque plateforme). En attendant :</p>
+    <ol>
+      <li><strong>Publication › Publier mes clips</strong>.</li>
+      <li><em>📂 Afficher le fichier</em> : glisse la vidéo dans YouTube Studio, TikTok ou Instagram.</li>
+      <li><em>📋 Copier la légende</em> et colle-la.</li>
+      <li>Coche <em>Publié sur</em> pour suivre ce qui reste à poster.</li>
+    </ol>
+
+    <h2>6. En cas de problème</h2>
+    <ul>
+      <li><strong>Aide › Créer un rapport de bug</strong> : un fichier .zip apparaît dans ton dossier de clips
+        (<code>Rapports</code>). Il contient les journaux de Peeko et d'OBS, sans tes comptes, ni tes clips, ni le chat.
+        Envoie-le à la personne qui t'aide.</li>
+      <li>Le dock Peeko est vide : redémarre OBS. Si ça continue, crée un rapport de bug.</li>
+      <li>Sous-titres lents : sans carte NVIDIA, compte environ la durée du clip ; choisis la qualité « Rapide ».</li>
+    </ul>
+
+    <h2>7. Désinstaller</h2>
+    <p>Paramètres Windows › Applications › Peeko › Désinstaller. Tes réglages et tes clips restent sur le PC :
+      voir <a href="data-deletion.html">la suppression des données</a>.</p>
+  </main>
+  <footer>
+    <span>© 2026 Peeko</span>
+    <a href="privacy.html">Privacy Policy</a>
+    <a href="terms.html">Terms of Service</a>
+    <a href="data-deletion.html">Data deletion</a>
+  </footer>
+</body>
+</html>

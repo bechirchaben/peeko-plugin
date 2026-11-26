@@ -60,6 +60,15 @@
         computer (<code>127.0.0.1</code>). The token is in the URL fragment, which is never sent to our server.</li>
     </ul>
 
+    <h3>Downloads and update check</h3>
+    <ul>
+      <li>AI models are downloaded only when you click <em>Download</em> in Peeko: speech recognition and translation
+        models from Hugging Face, and the optional NVIDIA pack (cuBLAS) from PyPI. These are plain file downloads; no
+        personal data is sent.</li>
+      <li>Peeko reads <code>{{SITE_URL}}/version.json</code> at startup and every 12 hours to tell you when a new version
+        exists. No data about you is sent with this request.</li>
+    </ul>
+
     <h2>4. Google API Services</h2>
     <p>Peeko's use and transfer to any other app of information received from Google APIs will adhere to the
       <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data

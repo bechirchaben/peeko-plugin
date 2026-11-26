@@ -120,9 +120,19 @@ def choose_task(language: str, mode: str) -> str:
 
 
 def gpu_available() -> bool:
+    """Carte NVIDIA utilisable : pilote présent ET bibliothèque cuBLAS trouvée.
+
+    cuBLAS (~500 Mo) n'est pas livré avec Peeko : sans lui, CTranslate2 voit la carte mais plante au premier
+    calcul. On reste alors sur le processeur (plus lent, mais ça marche).
+    """
     try:
-        return ctranslate2 is not None and ctranslate2.get_cuda_device_count() > 0
-    except Exception:  # pilote CUDA absent ou cassé
+        if ctranslate2 is None or ctranslate2.get_cuda_device_count() <= 0:
+            return False
+        import ctypes
+
+        ctypes.WinDLL("cublas64_12.dll")
+        return True
+    except Exception:  # pilote CUDA absent ou cassé, cuBLAS introuvable
         return False
 
 
@@ -147,10 +157,15 @@ class Transcriber:
     def _load(self, size: str):
         if self._model is not None and self._size == size:
             return self._model
+        from .models import ModelMissing, whisper_cached
+
+        if not whisper_cached(size):
+            raise ModelMissing(f"modèle de sous-titres « {size} » pas encore téléchargé")
         gpu = gpu_available()
         log.info("chargement de Whisper %s (%s)", size, "carte NVIDIA" if gpu else "processeur")
         self._model = WhisperModel(
-            size, device="cuda" if gpu else "cpu", compute_type="float16" if gpu else "int8", cpu_threads=0
+            size, device="cuda" if gpu else "cpu", compute_type="float16" if gpu else "int8", cpu_threads=0,
+            local_files_only=True,  # jamais de téléchargement sans l'accord du streamer (voir models.py)
         )
         self._size = size
         return self._model

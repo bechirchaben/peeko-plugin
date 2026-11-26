@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Peeko – User guide</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="icon.png">
+</head>
+<body>
+  <header>
+    <a class="brand" href="./">Peeko</a>
+    <nav><a href="guide-fr.html">Français</a><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms of Service</a></nav>
+  </header>
+  <main>
+    <h1>User guide</h1>
+
+    <h2>1. Install</h2>
+    <ol>
+      <li>Install <a href="https://obsproject.com">OBS Studio</a> 31 or later (Windows 10 or 11).</li>
+      <li>Close OBS, run <strong>Peeko-Setup.exe</strong> and follow the steps (administrator rights required).
+        If Windows shows “Windows protected your PC” (SmartScreen): click <em>More info</em>, then <em>Run anyway</em>.
+        This appears for recent software without a paid signature; Peeko contains nothing harmful.</li>
+      <li>Open OBS, then <strong>Docks › Peeko</strong>. The ↗ button opens Peeko larger in your browser.</li>
+    </ol>
+    <p class="note">On first launch, a wizard guides you (channel, clips, subtitles, scenes). AI models are downloaded
+      only when you click <em>Download</em> (Settings › AI models): subtitles (0.5 to 3 GB), titles (4 GB) and, with an
+      NVIDIA GPU, the NVIDIA pack (550 MB) that makes everything much faster. After that everything works offline.</p>
+
+    <h2>2. First setup (5 minutes)</h2>
+    <ol>
+      <li><strong>Channel</strong>: choose Kick or Twitch and enter your channel. It appears in the clip badge.</li>
+      <li><strong>Scenes</strong>: for each scene, choose “Gameplay (camera + game)” or “Full screen”. In gameplay mode,
+        click the scene, pick your webcam source and your game source, adjust the camera share, then Confirm.</li>
+      <li><strong>Microphone</strong>: choose your mic. It is used to detect shouts and laughter.</li>
+      <li><strong>Hotkey</strong>: OBS Settings › Hotkeys › “Peeko: Clip!”.</li>
+      <li>Try it: <em>Start a test</em>, talk a little, click <em>✂ Clip!</em>, wait 30 s, <em>Stop</em>. The edited clip
+        appears in <em>Clips to review</em>.</li>
+    </ol>
+
+    <h2>3. During the stream</h2>
+    <ul>
+      <li>Vertical capture starts and stops with your stream.</li>
+      <li>Peeko spots highlights: chat laughter and peaks (Kick), shouts on the mic, viewers' clips.</li>
+      <li>To force a clip: the hotkey, the <em>✂ Clip!</em> button, or say “<strong>Peeko clip</strong>”.</li>
+    </ul>
+
+    <h2>4. After the stream</h2>
+    <ol>
+      <li>Editing starts automatically: your channel badge and subtitles (Derja and Arabic translated to English).</li>
+      <li>The AI suggests a title, a description and hashtags for each clip.</li>
+      <li><strong>Clips to review › Open the list</strong>: watch each clip, fix the texts, then <em>✓ Keep</em> (moved to
+        the <code>Validés</code> folder) or <em>✗ Discard</em> (deleted).</li>
+    </ol>
+
+    <h2>5. Publish</h2>
+    <p>Automatic publishing to YouTube, TikTok and Instagram is coming soon (it is waiting for each platform to
+      approve the app). Meanwhile:</p>
+    <ol>
+      <li><strong>Publishing › Publish my clips</strong>.</li>
+      <li><em>📂 Show file</em>: drag the video into YouTube Studio, TikTok or Instagram.</li>
+      <li><em>📋 Copy caption</em> and paste it.</li>
+      <li>Tick <em>Posted on</em> to keep track of what is left to post.</li>
+    </ol>
+
+    <h2>6. Troubleshooting</h2>
+    <ul>
+      <li><strong>Help › Create a bug report</strong>: a .zip file appears in your clips folder (<code>Rapports</code>).
+        It contains Peeko and OBS logs, without your accounts, clips or chat. Send it to the person helping you.</li>
+      <li>The Peeko dock is empty: restart OBS. If it persists, create a bug report.</li>
+      <li>Slow subtitles: without an NVIDIA GPU, allow about the clip's length; choose the “Fast” quality.</li>
+    </ul>
+
+    <h2>7. Uninstall</h2>
+    <p>Windows Settings › Apps › Peeko › Uninstall. Your settings and clips stay on your PC: see
+      <a href="data-deletion.html">data deletion</a>.</p>
+  </main>
+  <footer>
+    <span>© 2026 Peeko</span>
+    <a href="privacy.html">Privacy Policy</a>
+    <a href="terms.html">Terms of Service</a>
+    <a href="data-deletion.html">Data deletion</a>
+  </footer>
+</body>
+</html>

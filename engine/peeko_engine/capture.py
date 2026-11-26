@@ -28,6 +28,8 @@ from .config import Settings
 
 log = logging.getLogger(__name__)
 
+LAST_SECONDS_REASONS = {"hotkey", "button", "voice"}
+LAST_SECONDS_FLUSH = 2.0  # laisse l'encodeur finir les dernières images avant d'écrire
 PRE_ROLL_SECONDS = 15  # le montage garde 15 s avant le pic : il faut au moins ça dans le buffer
 SAVE_TIMEOUT = 60.0
 PERF_INTERVAL = 5.0
@@ -253,7 +255,11 @@ class CaptureManager:
         moment = Moment(
             time=moment_time, reason=reason, scene=self._bridge.state.get("currentScene"), details=details
         )
-        target = moment.time + capture.post_roll_seconds
+        montage = self._settings().montage
+        if montage.manual_mode == "last" and reason in LAST_SECONDS_REASONS:
+            target = moment.time + LAST_SECONDS_FLUSH  # « dernières secondes » : rien à attendre après le moment
+        else:
+            target = moment.time + capture.post_roll_seconds
         if self.pending:
             first = min(m.time for m in [*self.pending, moment])
             if max(target, self.save_at or target) - first <= capture.buffer_seconds - PRE_ROLL_SECONDS:
@@ -266,7 +272,7 @@ class CaptureManager:
             asyncio.create_task(self._save_batch(self._take_pending()))
         self.pending = [moment]
         self._schedule(target)
-        log.info("moment « %s » : écriture dans %d s", reason, capture.post_roll_seconds)
+        log.info("moment « %s » : écriture dans %d s", reason, round(target - now))
         return moment
 
     def _schedule(self, when: float) -> None:

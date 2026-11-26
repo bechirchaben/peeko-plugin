@@ -152,6 +152,7 @@ function settingsPayload(overrides = {}) {
     titles: state.settings.titles,
     publish: state.settings.publish,
     language: state.settings.language,
+    onboarded: state.settings.onboarded,
     ...overrides,
   };
 }
@@ -194,6 +195,13 @@ async function loadState() {
     if (firstLoad) {
       state.settings = data.settings;
       applyLanguage(data.settings.language || "auto");
+      renderLinks(data.links, data.version);
+      if (!data.settings.onboarded) openWizard();
+      if (data.links?.guide) {
+        const french = document.documentElement.lang === "fr" && data.links.guide_fr;
+        $("guide-link").href = french ? data.links.guide_fr : data.links.guide;
+        $("guide-link").hidden = false;
+      }
       fillSettingsForm();
       loadPublish();
     }
@@ -206,6 +214,8 @@ async function loadState() {
     renderMontage();
     renderReviewCard();
     renderPublishCard();
+    renderModels(data.models);
+    renderUpdate(data.update);
     if (state.publishView && (data.publish?.queue?.current || data.publish?.queue?.scheduled)) loadPublish();
     if (state.obs.connected && (!wasConnected || state.obs.currentScene !== state.currentScene)) {
       loadScenes();
@@ -304,7 +314,7 @@ function renderChat() {
   const badge = $("chat-state");
   badge.textContent = label;
   badge.className = `chat-state ${kind}`;
-  let detail = "Elle tourne pendant la capture verticale : rires, pics de messages et clips des viewers.";
+  let detail = "";
   if (chat.state === "connected" || chat.messages) {
     detail = `${chat.messages} messages dont ${chat.laughs} rires · ${chat.per_minute} msg/min`;
   }
@@ -349,7 +359,7 @@ function renderAudio() {
   const [label, kind] = AUDIO_STATES[audio.state] || [audio.state, ""];
   $("audio-state").textContent = label;
   $("audio-state").className = `chat-state ${kind}`;
-  let detail = "Il écoute pendant la capture : quand tu cries ou ris fort, c'est un indice de moment fort.";
+  let detail = "";
   if (audio.state === "listening") {
     const usual = audio.usual_db === null ? "en cours d'apprentissage" : `${audio.usual_db} dB`;
     detail = `${audio.source} · niveau ${audio.level_db} dB · habituel ${usual}`;
@@ -365,7 +375,7 @@ function renderVoice() {
   const [label, kind] = enabled ? (VOICE_STATES[voice.state] || [voice.state, ""]) : VOICE_STATES.disabled;
   $("voice-state").textContent = label;
   $("voice-state").className = `chat-state ${kind}`;
-  let detail = "Comme le raccourci : le moment devient toujours un clip. Reconnaissance sur ton PC, sans Internet.";
+  let detail = "« Peeko clip »";
   if (enabled && voice.state === "downloading") {
     const percent = voice.progress === null ? "" : ` ${Math.round(voice.progress * 100)} %`;
     detail = `Téléchargement du modèle vocal français (42 Mo, une seule fois)…${percent}`;
@@ -415,7 +425,206 @@ function montageSettingsFromForm() {
     before: Number($("montage-before").value),
     after: Number($("montage-after").value),
     overlay: $("montage-overlay").checked,
+    manual_mode: document.querySelector('input[name="clip-mode"]:checked')?.value || "around",
+    last_seconds: Number($("clip-last-seconds").value),
   };
+}
+
+function renderClipMode() {
+  const mode = document.querySelector('input[name="clip-mode"]:checked')?.value || "around";
+  $("clip-last-row").hidden = mode !== "last";
+}
+
+function renderSubtitlesSwitch() {
+  const on = $("subtitles-enabled").checked;
+  $("subtitles-options").hidden = !on;
+  $("subtitles-summary").textContent = on ? "Activés" : "Désactivés";
+  $("subtitles-summary").className = `chat-state ${on ? "ok" : ""}`;
+}
+
+// --- modèles d'IA ---
+
+const MODEL_INFO = {
+  small: ["Sous-titres (rapide)", "Whisper small"],
+  medium: ["Sous-titres", "Whisper medium"],
+  "large-v3": ["Sous-titres (maximale)", "Whisper large-v3"],
+  titles: ["Titres par l'IA", "Qwen3 4B"],
+  nvidia: ["Pack NVIDIA", "cuBLAS : sous-titres et titres sur ta carte graphique, bien plus rapides"],
+};
+
+function formatSize(mb) {
+  return mb >= 1000 ? `${(mb / 1000).toFixed(1).replace(".", ",")} Go` : `${mb} Mo`;
+}
+
+function renderModels(models) {
+  if (!models) return;
+  state.models = models;
+  renderWizardModels(models);
+  $("models-list").replaceChildren(...modelRows(models));
+  renderModelsSummary(models);
+}
+
+function modelRows(models) {
+  return Object.entries(models).map(([name, info]) => {
+    const [label, detail] = MODEL_INFO[name] || [name, ""];
+    const right = [];
+    if (info.state === "ready") right.push(el("span", { className: "state ok", textContent: "✓ Prêt" }));
+    else if (info.state === "downloading") right.push(el("span", { className: "state", textContent: `${Math.round((info.progress || 0) * 100)} %` }));
+    else {
+      if (info.state === "error") right.push(el("span", { className: "state bad", textContent: "Erreur", title: info.error || "" }));
+      right.push(el("button", {
+        type: "button", className: "primary", textContent: `Télécharger (${formatSize(info.size_mb)})`,
+        onclick: () => downloadModel(name),
+      }));
+    }
+    const children = [
+      el("div", { className: "what" }, [el("span", { textContent: label }), el("span", { textContent: detail })]),
+      el("div", { className: "row wrap end-inline" }, right),
+    ];
+    if (info.state === "downloading") {
+      children.push(el("div", { className: "progress" }, [el("span", { style: `width: ${Math.round((info.progress || 0) * 100)}%` })]));
+    }
+    return el("li", { className: "model" }, children);
+  });
+}
+
+function renderModelsSummary(models) {
+  const missing = Object.entries(models).filter(([, i]) => i.state !== "ready");
+  $("models-summary").textContent = missing.length ? `${missing.length} à télécharger` : "Prêts";
+  $("models-summary").className = `chat-state ${missing.length ? "" : "ok"}`;
+  // Bannière (onglet Clips) : les sous-titres ou les titres sont activés mais leur modèle manque
+  const whisper = Object.keys(models).find((n) => ["small", "medium", "large-v3"].includes(n));
+  const needs = [];
+  if (state.settings?.subtitles?.enabled !== false && whisper && models[whisper].state !== "ready") needs.push("les sous-titres");
+  if (state.settings?.titles?.auto !== false && models.titles && models.titles.state !== "ready") needs.push("les titres");
+  $("models-banner").hidden = !needs.length;
+  if (needs.length) {
+    $("models-banner-text").textContent = needs.length === 2
+      ? "Télécharge les modèles d'IA pour les sous-titres et les titres."
+      : needs[0] === "les sous-titres" ? "Télécharge le modèle d'IA des sous-titres." : "Télécharge le modèle d'IA des titres.";
+  }
+}
+
+async function downloadModel(name) {
+  try {
+    const { models } = await api(`/api/models/${name}/download`, { method: "POST" });
+    renderModels(models);
+    toast("Téléchargement lancé");
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+// --- premier lancement guidé ---
+
+const WIZARD_STEPS = 5;
+let wizardStep = 0;
+
+function openWizard() {
+  const s = state.settings;
+  for (const radio of document.querySelectorAll('input[name="wizard-language"]')) {
+    radio.checked = radio.value === (document.documentElement.lang === "en" ? "en" : "fr");
+  }
+  const platform = s.platform || "kick";
+  for (const radio of document.querySelectorAll('input[name="wizard-platform"]')) radio.checked = radio.value === platform;
+  $("wizard-channel").value = (platform === "twitch" ? s.twitch_login : s.kick_slug) || "";
+  const mode = s.montage?.manual_mode || "last";
+  for (const radio of document.querySelectorAll('input[name="wizard-clip-mode"]')) radio.checked = radio.value === mode;
+  $("wizard-last-seconds").value = String(s.montage?.last_seconds || 30);
+  $("wizard-subtitles").checked = s.subtitles?.enabled !== false;
+  $("wizard-titles").checked = s.titles?.auto !== false;
+  wizardStep = 0;
+  $("wizard").hidden = false;
+  renderWizard();
+}
+
+function renderWizard() {
+  for (const step of document.querySelectorAll(".wizard-step")) step.hidden = Number(step.dataset.step) !== wizardStep;
+  $("wizard-dots").replaceChildren(...Array.from({ length: WIZARD_STEPS }, (_, i) => el("span", { className: i <= wizardStep ? "on" : "" })));
+  $("wizard-back").hidden = wizardStep === 0;
+  $("wizard-next").textContent = wizardStep === WIZARD_STEPS - 1 ? "Configurer mes scènes" : "Suivant";
+  $("wizard-last-row").hidden = document.querySelector('input[name="wizard-clip-mode"]:checked')?.value !== "last";
+  if (wizardStep === 3) renderWizardModels(state.models);
+}
+
+function renderWizardModels(models) {
+  if (!models || $("wizard").hidden) return;
+  $("wizard-models").replaceChildren(...modelRows(models));
+}
+
+async function wizardSave() {
+  const s = state.settings;
+  if (wizardStep === 1) {
+    const platform = document.querySelector('input[name="wizard-platform"]:checked')?.value || "kick";
+    const name = $("wizard-channel").value.trim();
+    const changes = platform === "twitch" ? { platform, twitch_login: name } : { platform, kick_slug: name };
+    if (await saveSettings(changes, "Chaîne enregistrée")) {
+      $("kick-slug").value = state.settings.kick_slug || "";
+      $("twitch-login").value = state.settings.twitch_login || "";
+      renderPlatform();
+    }
+  } else if (wizardStep === 2) {
+    const manualMode = document.querySelector('input[name="wizard-clip-mode"]:checked')?.value || "around";
+    await saveSettings({ montage: { ...s.montage, manual_mode: manualMode, last_seconds: Number($("wizard-last-seconds").value) } }, "Réglages enregistrés");
+  } else if (wizardStep === 3) {
+    await saveSettings({
+      subtitles: { ...s.subtitles, enabled: $("wizard-subtitles").checked },
+      titles: { ...s.titles, auto: $("wizard-titles").checked },
+    }, "Réglages enregistrés");
+  }
+}
+
+async function finishWizard(openScenes) {
+  await saveSettings({ onboarded: true }, "C'est prêt !");
+  $("wizard").hidden = true;
+  fillSettingsForm();
+  if (openScenes) openSection($("scenes").closest("details"));
+}
+
+function bindWizard() {
+  $("wizard-next").addEventListener("click", async () => {
+    await wizardSave();
+    if (wizardStep === WIZARD_STEPS - 1) return finishWizard(true);
+    wizardStep += 1;
+    renderWizard();
+  });
+  $("wizard-back").addEventListener("click", () => { wizardStep = Math.max(0, wizardStep - 1); renderWizard(); });
+  $("wizard-skip").addEventListener("click", () => finishWizard(false));
+  for (const radio of document.querySelectorAll('input[name="wizard-clip-mode"]')) radio.addEventListener("change", renderWizard);
+  for (const radio of document.querySelectorAll('input[name="wizard-language"]')) {
+    radio.addEventListener("change", async () => {
+      if (await saveSettings({ language: radio.value }, "Réglages enregistrés")) applyLanguage(radio.value);
+    });
+  }
+}
+
+// --- mise à jour ---
+
+function renderUpdate(update) {
+  $("update-banner").hidden = !update;
+  if (!update) return;
+  $("update-text").textContent = `Nouvelle version de Peeko : ${update.version}`;
+  $("update-text").title = update.notes || "";
+  $("update-link").href = update.url;
+}
+
+// --- onglets ---
+
+function openSection(details) {
+  // une seule page : on déplie la section voulue et on la fait défiler jusqu'à l'écran
+  if (!details) return;
+  details.open = true;
+  details.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderLinks(links, version) {
+  $("app-version").textContent = version ? `Peeko ${version}` : "";
+  const donate = links?.donate || {};
+  for (const name of ["buymeacoffee", "bakchich"]) {
+    $(`donate-${name}`).hidden = !donate[name];
+    if (donate[name]) $(`donate-${name}`).href = donate[name];
+  }
+  $("donate-card").hidden = !donate.buymeacoffee && !donate.bakchich;
 }
 
 async function loadAudioSources() {
@@ -555,8 +764,14 @@ function fillSettingsForm() {
   $("montage-before").value = montage.before ?? 15;
   $("montage-after").value = montage.after ?? 20;
   $("montage-overlay").checked = montage.overlay !== false;
+  const mode = montage.manual_mode || "around";
+  for (const radio of document.querySelectorAll('input[name="clip-mode"]')) radio.checked = radio.value === mode;
+  $("clip-last-seconds").value = String(montage.last_seconds ?? 30);
+  if (!$("clip-last-seconds").value) $("clip-last-seconds").value = "30";
+  renderClipMode();
   const subtitles = state.settings.subtitles || {};
   $("subtitles-enabled").checked = subtitles.enabled !== false;
+  renderSubtitlesSwitch();
   $("subtitles-mode").value = subtitles.mode || "auto";
   $("subtitles-quality").value = subtitles.quality || "auto";
   $("subtitles-position").value = subtitles.position || "under_camera";
@@ -1031,6 +1246,12 @@ const TEXT_STATES = {
 function renderReviewCard() {
   const review = state.review;
   if (!review) return;
+  const toSort = review.to_sort || 0;
+  $("review-count").textContent = String(toSort);
+  $("review-count").className = `count ${toSort ? "on" : ""}`;
+  if (!review.error && review.available) {
+    $("review-detail").textContent = toSort ? `${toSort} clip(s) à trier.` : "Regarde, corrige le titre, puis garde ou jette.";
+  }
   const [label, kind] = REVIEW_STATES[review.state] || [review.state, ""];
   $("review-state").textContent = review.queue && review.state !== "writing" ? `${label} (${review.queue})` : label;
   $("review-state").className = `chat-state ${kind}`;
@@ -1357,6 +1578,7 @@ function renderPublishCard() {
   const auto = publish.enabled !== false;
   $("publish-soon").hidden = auto;
   $("publish-auto").hidden = !auto;
+  $("publish-detail").hidden = !auto;
   $("publish-auto-slots").hidden = !auto;
   if (!auto) {
     $("publish-state").textContent = "Bientôt disponible";
@@ -1803,6 +2025,16 @@ function bindEvents() {
       },
     }, "Sous-titres enregistrés"));
   }
+  for (const radio of document.querySelectorAll('input[name="clip-mode"]')) {
+    radio.addEventListener("change", async () => {
+      renderClipMode();
+      await saveSettings({ montage: montageSettingsFromForm() }, "Montage enregistré");
+    });
+  }
+  $("clip-last-seconds").addEventListener("change", () => saveSettings({ montage: montageSettingsFromForm() }, "Montage enregistré"));
+  $("subtitles-enabled").addEventListener("change", renderSubtitlesSwitch);
+  bindWizard();
+  $("models-banner-go").addEventListener("click", () => openSection($("models-section")));
   for (const id of ["montage-auto", "montage-before", "montage-after", "montage-overlay"]) {
     $(id).addEventListener("change", async () => {
       await saveSettings({ montage: montageSettingsFromForm() }, "Montage enregistré");
@@ -1820,6 +2052,17 @@ function bindEvents() {
   });
   $("review-open").addEventListener("click", () => openReview());
   $("publish-open").addEventListener("click", openPublish);
+  $("support-report").addEventListener("click", async (event) => {
+    event.currentTarget.disabled = true;
+    try {
+      const { path } = await api("/api/support/report", { method: "POST" });
+      toast(`Rapport créé : ${path.split("\\").pop()}`);
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      $("support-report").disabled = false;
+    }
+  });
   $("publish-back").addEventListener("click", closePublish);
   $("publish-slots").addEventListener("change", savePublishSlots);
   $("review-back").addEventListener("click", closeReview);
@@ -1893,6 +2136,15 @@ $("ui-language").addEventListener("change", async (event) => {
 });
 
 setLanguage(cachedLanguage() === "en" ? "en" : "fr");  // tout de suite, avant le premier état
+// Liens externes (dons, guide, mise à jour, conditions des plateformes) : ouverts par le moteur dans le
+// navigateur de Windows, car le dock d'OBS ne sait pas ouvrir de nouvel onglet.
+document.addEventListener("click", (event) => {
+  const link = event.target.closest?.('a[target="_blank"]');
+  if (!link || !link.href.startsWith("https://")) return;
+  event.preventDefault();
+  api("/api/open-link", { method: "POST", body: JSON.stringify({ url: link.href }) }).catch((err) => toast(err.message, "error"));
+});
+
 bindEvents();
 loadState();
 setInterval(loadState, STATE_POLL_MS);

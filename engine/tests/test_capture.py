@@ -232,3 +232,19 @@ async def test_late_moments_are_accepted_but_not_too_old(tmp_path):
     assert manager.save_at == pytest.approx(clock["now"] - 8 + 30)
     await manager.stop()
     assert manager.clips[0]["moments"][0]["details"] == {"score": 1.5}
+
+
+async def test_last_seconds_mode_saves_right_away(setup, tmp_path):
+    from dataclasses import replace
+
+    from peeko_engine.config import MontageSettings
+
+    _, manager, settings = setup
+    settings["value"] = replace(make_settings(tmp_path, post_roll=30),
+                                montage=MontageSettings(manual_mode="last", last_seconds=20))
+    await manager.start("test")
+    manager.mark("hotkey")
+    assert manager.status()["save_in"] <= 2.0  # pas d'attente de 30 s après le moment
+    manager.mark("chat_laugh")  # un moment automatique garde son attente normale
+    assert manager.status()["save_in"] > 20
+    await manager.stop()

@@ -15,6 +15,7 @@ from .capture import CaptureManager
 from .config import Settings
 from .montage import REASON_LABELS, badge_label, badge_top, plan_clips, probe_duration, read_info, render_clip
 from .review import keep_user_fields, write_index
+from .models import ModelMissing
 from .subtitles import Transcriber, Transcript, extract_audio, group_captions, model_for, shift, to_srt
 
 log = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ class MontageManager:
         self._transcriber = transcriber if transcriber is not None else Transcriber()
         self._on_done = on_done  # liste de validation : écrire les titres des nouveaux clips
         self.step = ""  # "subtitles" ou "render" pendant le montage d'un clip
+        self._model_warned = False
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
         self.state = "idle"  # idle, waiting, running, done, error
@@ -120,7 +122,8 @@ class MontageManager:
                 continue
             duration = await loop.run_in_executor(None, probe_duration, video)
             for number, plan in enumerate(
-                plan_clips(info, duration, settings.before, settings.after, settings.max_length, skipped), start=1
+                plan_clips(info, duration, settings.before, settings.after, settings.max_length, skipped,
+                           settings.last_seconds if settings.manual_mode == "last" else None), start=1
             ):
                 jobs.append((video, number, plan))
 
@@ -200,6 +203,11 @@ class MontageManager:
             transcript = await loop.run_in_executor(
                 None, self._transcriber.transcribe, audio, settings.mode, settings.quality
             )
+        except ModelMissing:
+            if not self._model_warned:
+                self._model_warned = True
+                self._capture.notify("Sous-titres : télécharge d'abord le modèle (Réglages › Modèles d'IA)", "error")
+            return None
         except Exception:
             log.exception("sous-titres impossibles pour %s", video.name)
             return None

@@ -4,255 +4,281 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Peeko</title>
+  <link rel="icon" href="/ui/logo.png">
   <link rel="stylesheet" href="/ui/style.css">
   <script type="module" src="/ui/app.js"></script>
 </head>
 <body>
   <header class="topbar">
+    <img class="logo" src="/ui/logo.png" alt="" onerror="this.hidden = true">
     <div class="brand">Peeko</div>
     <div class="pills">
       <span class="pill" id="pill-obs">OBS</span>
       <span class="pill" id="pill-live">Hors ligne</span>
-      <span class="pill" id="pill-replay">Replay Buffer</span>
+      <span class="pill" id="pill-replay" hidden>Replay Buffer</span>
     </div>
     <select id="ui-language" class="lang-select" title="Langue de l'interface" data-no-translate>
       <option value="auto">Auto</option>
-      <option value="fr">Français</option>
-      <option value="en">English</option>
+      <option value="fr">FR</option>
+      <option value="en">EN</option>
     </select>
     <button class="icon-btn" id="open-external" type="button" title="Ouvrir dans le navigateur (plus grand)">↗</button>
   </header>
 
+  <div class="banner update" id="update-banner" hidden>
+    <span id="update-text"></span>
+    <a class="button-link strong" id="update-link" href="#" target="_blank" rel="noopener">Télécharger</a>
+  </div>
+
+
   <main id="main-view">
     <section class="card" id="capture-card">
       <div class="card-head">
-        <h2>Capture verticale</h2>
+        <h2>Capture</h2>
         <span class="capture-state" id="capture-state">Arrêtée</span>
       </div>
       <p class="hint" id="capture-detail">Elle démarre avec le live et garde les dernières minutes en mémoire.</p>
       <p class="capture-error" id="capture-error" hidden></p>
       <div class="row wrap">
-        <button type="button" class="primary" id="capture-clip" disabled title="Noter un moment fort">✂ Clip !</button>
+        <button type="button" class="primary big" id="capture-clip" disabled title="Raccourci clavier : Paramètres d’OBS › Raccourcis › « Peeko : Clip ! ».">✂ Clip !</button>
         <button type="button" id="capture-toggle">Démarrer un test</button>
         <button type="button" class="ghost" id="capture-open" hidden>Ouvrir le dossier</button>
       </div>
-      <label class="check"><input type="checkbox" id="capture-auto"> Démarrer et arrêter avec le live</label>
-      <p class="hint" id="capture-perf" hidden></p>
-      <p class="hint">Raccourci clavier : Paramètres d’OBS › Raccourcis › « Peeko : Clip ! ».</p>
+      <ul class="detectors">
+        <li><span class="det-name">Chat</span><span class="chat-state" id="chat-state">Arrêtée</span><span class="det-detail" id="chat-detail"></span></li>
+        <li><span class="det-name">Micro</span><span class="chat-state" id="audio-state">Arrêté</span><span class="det-detail" id="audio-detail"></span></li>
+        <li><span class="det-name">Voix</span><span class="chat-state" id="voice-state"></span><span class="det-detail" id="voice-detail"></span></li>
+      </ul>
+      <p class="hint small" id="capture-perf" hidden></p>
       <ul class="clips" id="capture-clips"></ul>
-    </section>
-
-    <section class="card" id="review-card">
-      <div class="card-head">
-        <h2>Clips à valider</h2>
-        <span class="chat-state" id="review-state"></span>
-      </div>
-      <p class="hint" id="review-detail">Après le montage : regarde chaque clip, corrige le titre proposé par l'IA, puis garde-le (rangé dans
-        « Validés ») ou jette-le (supprimé).</p>
-      <div class="row wrap">
-        <button type="button" class="primary" id="review-open">Ouvrir la liste</button>
-      </div>
-      <div class="card-head chat-head">
-        <h3>Titres, descriptions et hashtags (IA)</h3>
-      </div>
-      <label class="check"><input type="checkbox" id="titles-auto"> Les écrire automatiquement après le montage</label>
-      <div class="row wrap" id="titles-languages">
-        <label>Langues</label>
-        <label class="check inline"><input type="checkbox" value="en"> Anglais</label>
-        <label class="check inline"><input type="checkbox" value="fr"> Français</label>
-        <label class="check inline"><input type="checkbox" value="es"> Espagnol</label>
-        <label class="check inline"><input type="checkbox" value="ar"> Arabe</label>
-      </div>
-      <p class="hint">IA locale (Qwen3 4B) : rien ne quitte ton PC. Premier usage : téléchargement d'environ 4 Go.
-        Sans carte NVIDIA, compte 1 à 2 minutes par clip. Le titre principal est dans la première langue cochée.</p>
-    </section>
-
-    <section class="card" id="publish-card">
-      <div class="card-head">
-        <h2>Publication</h2>
-        <span class="chat-state" id="publish-state"></span>
-      </div>
-      <p class="hint" id="publish-soon" hidden>Bientôt : Peeko publiera tes clips sur YouTube, TikTok et Instagram en un
-        clic. En attendant, tout reste sur ton PC : tu publies toi-même, Peeko te prépare la vidéo et les textes.</p>
-      <div id="publish-auto">
-        <p class="hint" id="publish-detail">Connecte tes comptes, puis publie tes clips validés sur les trois réseaux en un clic.</p>
-        <ul class="accounts" id="accounts"></ul>
-      </div>
-      <div class="row wrap">
-        <button type="button" class="primary" id="publish-open">Publier mes clips</button>
-      </div>
-      <div id="publish-auto-slots">
-        <div class="row wrap">
-          <label for="publish-slots">Créneaux</label>
-          <input id="publish-slots" type="text" placeholder="18:00, 21:30" spellcheck="false" autocomplete="off">
-        </div>
-        <p class="hint">« Prochain créneau » programme le clip à la première de ces heures encore libre. Le PC doit être
-          allumé à l'heure prévue pour TikTok et Instagram ; YouTube publie lui-même à l'heure choisie.</p>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>Moments forts</h2>
-      <p class="hint">Le chat et le micro donnent chacun un score. Un moment devient un clip quand leur total atteint le seuil.
-        Le raccourci, le bouton Clip et les clips Kick passent toujours.</p>
-      <div class="row">
-        <label for="threshold">Seuil</label>
-        <input id="threshold" type="range" min="0.5" max="3" step="0.1">
-        <output id="threshold-value"></output>
-      </div>
-      <p class="hint" id="threshold-hint"></p>
       <ul class="clips" id="moments"></ul>
     </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>Montage</h2>
+    <div class="banner" id="models-banner" hidden>
+      <span id="models-banner-text"></span>
+      <button type="button" id="models-banner-go">Voir</button>
+    </div>
+
+    <section class="card" id="clips-card">
+      <div class="card-head"><h2>Clips</h2></div>
+      <div class="line">
+        <span class="line-name">Montage</span>
         <span class="chat-state" id="montage-state"></span>
-      </div>
-      <p class="hint" id="montage-detail">À la fin du live, chaque moment devient un clip vertical prêt à poster.</p>
-      <div class="row wrap">
-        <button type="button" id="montage-run">Monter la dernière capture</button>
-        <button type="button" class="ghost" id="montage-open" hidden>Ouvrir les clips montés</button>
+        <span class="line-detail" id="montage-detail">À la fin du live, chaque moment devient un clip vertical prêt à poster.</span>
+        <button type="button" class="ghost" id="montage-open" hidden>Dossier</button>
+        <button type="button" id="montage-run">Monter</button>
       </div>
       <ul class="clips" id="montage-outputs"></ul>
-      <label class="check"><input type="checkbox" id="montage-auto"> Monter automatiquement à la fin du live</label>
-      <div class="row wrap">
-        <label for="montage-before">Secondes avant</label>
-        <input id="montage-before" class="num" type="number" min="5" max="40" step="1">
-        <label for="montage-after">après</label>
-        <input id="montage-after" class="num" type="number" min="5" max="40" step="1">
+      <div class="line" id="review-card">
+        <span class="line-name">À trier</span>
+        <span class="count" id="review-count">0</span>
+        <span class="line-detail" id="review-detail">Regarde, corrige le titre, puis garde ou jette.</span>
+        <span class="chat-state" id="review-state"></span>
+        <button type="button" class="primary" id="review-open">Trier</button>
       </div>
-      <label class="check"><input type="checkbox" id="montage-overlay"> Badge sous la webcam</label>
-      <p class="hint" id="montage-badge">Logo et nom de ta chaîne (carte Chaîne).</p>
-
-      <div class="card-head chat-head">
-        <h3>Sous-titres</h3>
+      <div class="line" id="publish-card">
+        <span class="line-name">Publier</span>
+        <span class="chat-state" id="publish-state"></span>
+        <span class="line-detail" id="publish-soon" hidden>Bientôt en un clic. En attendant, Peeko te prépare la vidéo et la légende.</span>
+        <span class="line-detail" id="publish-detail">Connecte tes comptes, puis publie tes clips validés sur les trois réseaux en un clic.</span>
+        <button type="button" class="primary" id="publish-open">Publier</button>
       </div>
-      <label class="check"><input type="checkbox" id="subtitles-enabled"> Sous-titres incrustés (mot prononcé en couleur)</label>
-      <div class="row">
-        <label for="subtitles-mode">Langue</label>
-        <select id="subtitles-mode">
-          <option value="auto">Auto : derja / arabe → anglais, français et anglais gardés</option>
-          <option value="english">Toujours en anglais</option>
-        </select>
+      <div id="publish-auto" hidden>
+        <ul class="accounts" id="accounts"></ul>
       </div>
-      <div class="row">
-        <label for="subtitles-position">Position</label>
-        <select id="subtitles-position">
-          <option value="under_camera">Sous la webcam (ne cache pas le jeu)</option>
-          <option value="bottom">Bas de l'écran</option>
-          <option value="middle">Milieu</option>
-        </select>
-      </div>
-      <div class="row">
-        <label for="subtitles-quality">Qualité</label>
-        <select id="subtitles-quality">
-          <option value="auto">Auto : maximale avec carte NVIDIA, sinon équilibrée</option>
-          <option value="fast">Rapide (moins précise)</option>
-          <option value="balanced">Équilibrée</option>
-          <option value="best">Maximale (lente sans carte NVIDIA)</option>
-        </select>
-      </div>
-      <p class="hint">Transcription sur ton PC avec Whisper, sans Internet. Sans carte NVIDIA, compte à peu près la durée du
-        clip en plus par clip. Un fichier .srt est aussi créé à côté de chaque clip.</p>
-      <p class="hint">Raccourci et « Peeko clip » : 10 s de plus avant le moment. Le clip s'arrête juste avant « Peeko clip ».</p>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Micro</h2>
-        <span class="chat-state" id="audio-state">Arrêté</span>
-      </div>
-      <p class="hint" id="audio-detail">Il écoute pendant la capture : quand tu cries ou ris fort, c'est un indice de moment fort.</p>
-      <label class="check"><input type="checkbox" id="audio-enabled"> Utiliser le son du micro</label>
-      <div class="row">
-        <label for="audio-source">Source</label>
-        <select id="audio-source"></select>
-      </div>
-      <div class="row">
-        <label for="audio-sensitivity">Sensibilité</label>
-        <select id="audio-sensitivity">
-          <option value="low">Basse : seulement quand tu cries</option>
-          <option value="normal">Normale</option>
-          <option value="high">Haute : voix posée, petits éclats</option>
-        </select>
-      </div>
-
-      <div class="card-head chat-head">
-        <h3>Commande vocale</h3>
-        <span class="chat-state" id="voice-state"></span>
-      </div>
-      <label class="check"><input type="checkbox" id="voice-enabled"> Dire « Peeko clip » pour noter un moment</label>
-      <p class="hint" id="voice-detail">Comme le raccourci : le moment devient toujours un clip. Reconnaissance sur ton PC, sans Internet.</p>
-    </section>
-
-    <section class="card">
-      <h2>Chaîne</h2>
-      <div class="row">
-        <label for="platform">Plateforme</label>
-        <select id="platform">
-          <option value="kick">Kick</option>
-          <option value="twitch">Twitch</option>
-        </select>
-      </div>
-      <div id="kick-fields">
-        <form class="row" id="kick-form">
-          <input id="kick-slug" type="text" placeholder="kick.com/ta-chaine" autocomplete="off" spellcheck="false">
-          <button type="submit">Vérifier</button>
-        </form>
-        <div class="kick-result" id="kick-result" hidden></div>
-      </div>
-      <div id="twitch-fields" hidden>
-        <form class="row" id="twitch-form">
-          <input id="twitch-login" type="text" placeholder="twitch.tv/ta-chaine" autocomplete="off" spellcheck="false">
-          <button type="submit">Enregistrer</button>
-        </form>
-        <p class="hint" id="twitch-result"></p>
-        <p class="hint">La détection dans le chat Twitch arrive plus tard : en attendant, le micro, la commande vocale
-          « Peeko clip » et le raccourci fonctionnent.</p>
-      </div>
-
-      <div id="chat-section">
-      <div class="card-head chat-head" id="chat-section-head">
-        <h3>Détection dans le chat</h3>
-        <span class="chat-state" id="chat-state">Arrêtée</span>
-      </div>
-      <p class="hint" id="chat-detail">Elle tourne pendant la capture verticale : rires, pics de messages et clips des viewers.</p>
-      <label class="check"><input type="checkbox" id="chat-enabled"> Détecter les moments forts dans le chat</label>
-      <label class="check"><input type="checkbox" id="chat-clips"> Les clips Kick des viewers sont des moments forts</label>
-      <div class="row">
-        <label for="chat-sensitivity">Sensibilité</label>
-        <select id="chat-sensitivity">
-          <option value="low">Basse : seulement les grosses vagues</option>
-          <option value="normal">Normale</option>
-          <option value="high">Haute : petit chat, 2 rires suffisent</option>
-        </select>
-      </div>
-      <div class="row">
-        <label for="chat-words">Rires en plus</label>
-        <input id="chat-words" type="text" placeholder="ex. ya3tik, mort" spellcheck="false" autocomplete="off">
-      </div>
-      <p class="hint">Déjà reconnus : hhhh, ههههه, haha, mdr, ptdr, lol, xD, KEKW, 😂 🤣 💀…</p>
+      <div id="publish-auto-slots" hidden>
+        <div class="row wrap">
+          <label for="publish-slots">Créneaux</label>
+          <input id="publish-slots" type="text" placeholder="18:00, 21:30" spellcheck="false" autocomplete="off">
+          <span class="info" title="« Prochain créneau » programme le clip à la première de ces heures encore libre. Le PC doit être allumé à l'heure prévue pour TikTok et Instagram ; YouTube publie lui-même à l'heure choisie.">ⓘ</span>
+        </div>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Dossier des clips</h2>
-      <div class="row">
-        <input id="clips-dir" type="text" spellcheck="false">
-        <button type="button" id="browse-dir">Parcourir…</button>
-      </div>
-      <p class="hint">Les moments forts et les clips montés seront enregistrés ici.</p>
+    <section class="card settings" id="settings-card">
+      <div class="card-head"><h2>Réglages</h2></div>
+      <details class="fold">
+        <summary><h2>Chaîne</h2></summary>
+        <div class="row">
+          <label for="platform">Plateforme</label>
+          <select id="platform">
+            <option value="kick">Kick</option>
+            <option value="twitch">Twitch</option>
+          </select>
+        </div>
+        <div id="kick-fields">
+          <form class="row" id="kick-form">
+            <input id="kick-slug" type="text" placeholder="kick.com/ta-chaine" autocomplete="off" spellcheck="false">
+            <button type="submit">Vérifier</button>
+          </form>
+          <div class="kick-result" id="kick-result" hidden></div>
+        </div>
+        <div id="twitch-fields" hidden>
+          <form class="row" id="twitch-form">
+            <input id="twitch-login" type="text" placeholder="twitch.tv/ta-chaine" autocomplete="off" spellcheck="false">
+            <button type="submit">Enregistrer</button>
+          </form>
+          <p class="hint" id="twitch-result"></p>
+        </div>
+      </details>
+
+      <details class="fold">
+        <summary><h2>Scènes</h2><button type="button" class="ghost" id="reload-scenes" title="Recharger la liste des scènes">↻</button></summary>
+        <p class="hint">Pour chaque scène, choisis comment le clip vertical sera monté.</p>
+        <ul class="scenes" id="scenes"></ul>
+      </details>
+
+      <details class="fold">
+        <summary><h2>Clips</h2></summary>
+        <label class="check"><input type="checkbox" id="capture-auto"> Démarrer et arrêter avec le live</label>
+        <label class="check"><input type="checkbox" id="montage-auto"> Monter automatiquement à la fin du live</label>
+        <div class="segmented" id="clip-mode" role="radiogroup" aria-label="Quand tu appuies sur Clip">
+          <span class="seg-label">Quand tu appuies sur Clip</span>
+          <label><input type="radio" name="clip-mode" value="last"> Les dernières secondes</label>
+          <label><input type="radio" name="clip-mode" value="around"> Avant et après</label>
+        </div>
+        <div class="row" id="clip-last-row">
+          <label for="clip-last-seconds">Durée</label>
+          <select id="clip-last-seconds">
+            <option value="15">15 s</option>
+            <option value="20">20 s</option>
+            <option value="30">30 s</option>
+            <option value="45">45 s</option>
+            <option value="60">60 s</option>
+            <option value="90">90 s</option>
+          </select>
+          <span class="info" title="Le clip est écrit tout de suite, sans attendre la suite du live.">ⓘ</span>
+        </div>
+        <div class="row wrap">
+          <label for="montage-before">Moments détectés : secondes avant</label>
+          <input id="montage-before" class="num" type="number" min="5" max="40" step="1">
+          <label for="montage-after">après</label>
+          <input id="montage-after" class="num" type="number" min="5" max="40" step="1">
+        </div>
+        <label class="check"><input type="checkbox" id="montage-overlay"> Badge de la chaîne sous la webcam</label>
+        <p class="hint small" id="montage-badge"></p>
+      </details>
+
+      <details class="fold">
+        <summary><h2>Sous-titres</h2><span class="chat-state" id="subtitles-summary"></span></summary>
+        <label class="switch"><input type="checkbox" id="subtitles-enabled"><span></span> Ajouter des sous-titres aux clips</label>
+        <div id="subtitles-options">
+          <div class="row">
+            <label for="subtitles-mode">Langue</label>
+            <select id="subtitles-mode">
+              <option value="auto">Auto : derja / arabe → anglais, français et anglais gardés</option>
+              <option value="english">Toujours en anglais</option>
+            </select>
+          </div>
+          <div class="row">
+            <label for="subtitles-position">Position</label>
+            <select id="subtitles-position">
+              <option value="under_camera">Sous la webcam (ne cache pas le jeu)</option>
+              <option value="bottom">Bas de l'écran</option>
+              <option value="middle">Milieu</option>
+            </select>
+          </div>
+          <div class="row">
+            <label for="subtitles-quality">Qualité</label>
+            <select id="subtitles-quality">
+              <option value="auto">Auto : maximale avec carte NVIDIA, sinon équilibrée</option>
+              <option value="fast">Rapide (moins précise)</option>
+              <option value="balanced">Équilibrée</option>
+              <option value="best">Maximale (lente sans carte NVIDIA)</option>
+            </select>
+            <span class="info" title="Transcription sur ton PC avec Whisper, sans Internet. Sans carte NVIDIA, compte à peu près la durée du clip en plus par clip. Un fichier .srt est aussi créé à côté de chaque clip.">ⓘ</span>
+          </div>
+        </div>
+      </details>
+
+      <details class="fold">
+        <summary><h2>Titres par l'IA</h2></summary>
+        <label class="check"><input type="checkbox" id="titles-auto"> Les écrire automatiquement après le montage</label>
+        <div class="row wrap" id="titles-languages">
+          <label>Langues</label>
+          <label class="check inline"><input type="checkbox" value="en"> Anglais</label>
+          <label class="check inline"><input type="checkbox" value="fr"> Français</label>
+          <label class="check inline"><input type="checkbox" value="es"> Espagnol</label>
+          <label class="check inline"><input type="checkbox" value="ar"> Arabe</label>
+          <span class="info" title="IA locale (Qwen3 4B) : rien ne quitte ton PC. Premier usage : téléchargement d'environ 4 Go. Sans carte NVIDIA, compte 1 à 2 minutes par clip. Le titre principal est dans la première langue cochée.">ⓘ</span>
+        </div>
+      </details>
+
+      <details class="fold" id="models-section">
+        <summary><h2>Modèles d'IA</h2><span class="chat-state" id="models-summary"></span></summary>
+        <p class="hint small">Téléchargés une seule fois, seulement si tu le demandes. Ensuite, tout marche sans Internet.</p>
+        <ul class="models" id="models-list"></ul>
+      </details>
+
+      <details class="fold">
+        <summary><h2>Micro et voix</h2></summary>
+        <label class="check"><input type="checkbox" id="audio-enabled"> Utiliser le son du micro</label>
+        <div class="row">
+          <label for="audio-source">Source</label>
+          <select id="audio-source"></select>
+        </div>
+        <div class="row">
+          <label for="audio-sensitivity">Sensibilité</label>
+          <select id="audio-sensitivity">
+            <option value="low">Basse : seulement quand tu cries</option>
+            <option value="normal">Normale</option>
+            <option value="high">Haute : voix posée, petits éclats</option>
+          </select>
+        </div>
+        <label class="check"><input type="checkbox" id="voice-enabled"> Dire « Peeko clip » pour noter un moment</label>
+      </details>
+
+      <details class="fold" id="chat-section">
+        <summary id="chat-section-head"><h2>Chat Kick</h2></summary>
+        <label class="check"><input type="checkbox" id="chat-enabled"> Détecter les moments forts dans le chat</label>
+        <label class="check"><input type="checkbox" id="chat-clips"> Les clips Kick des viewers sont des moments forts</label>
+        <div class="row">
+          <label for="chat-sensitivity">Sensibilité</label>
+          <select id="chat-sensitivity">
+            <option value="low">Basse : seulement les grosses vagues</option>
+            <option value="normal">Normale</option>
+            <option value="high">Haute : petit chat, 2 rires suffisent</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="chat-words">Rires en plus</label>
+          <input id="chat-words" type="text" placeholder="ex. ya3tik, mort" spellcheck="false" autocomplete="off">
+          <span class="info" title="Déjà reconnus : hhhh, ههههه, haha, mdr, ptdr, lol, xD, KEKW, 😂 🤣 💀…">ⓘ</span>
+        </div>
+      </details>
+
+      <details class="fold">
+        <summary><h2>Dossier des clips</h2></summary>
+        <div class="row">
+          <input id="clips-dir" type="text" spellcheck="false">
+          <button type="button" id="browse-dir">Parcourir…</button>
+        </div>
+      </details>
+
+      <details class="fold">
+        <summary><h2>Détection automatique</h2></summary>
+        <div class="row">
+          <label for="threshold">Seuil</label>
+          <input id="threshold" type="range" min="0.5" max="3" step="0.1">
+          <output id="threshold-value"></output>
+          <span class="info" title="Le chat et le micro donnent chacun un score. Un moment devient un clip quand leur total atteint le seuil. Le raccourci, le bouton Clip et les clips Kick passent toujours.">ⓘ</span>
+        </div>
+        <p class="hint small" id="threshold-hint"></p>
+      </details>
     </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>Scènes</h2>
-        <button type="button" class="ghost" id="reload-scenes" title="Recharger la liste des scènes">↻</button>
+    <footer class="footer">
+      <button type="button" class="link" id="support-report" title="Un fichier .zip sur ton PC avec les journaux de Peeko et d'OBS, tes réglages et tes versions (sans tes comptes, tes clips ni le chat). Envoie-le à la personne qui t'aide.">Signaler un bug</button>
+      <a class="link" href="#" target="_blank" rel="noopener" id="guide-link" hidden>Guide</a>
+      <div class="donate-box" id="donate-card" hidden>
+        <p class="donate-msg">Peeko est gratuit et fait par un streamer, sur son temps libre. S'il t'aide à sortir de bons clips, un petit soutien l'aide à continuer ♥</p>
+        <div class="donate-links">
+          <a class="donate-btn" id="donate-buymeacoffee" href="#" target="_blank" rel="noopener" hidden>☕ Buy Me a Coffee</a>
+          <a class="donate-btn" id="donate-bakchich" href="#" target="_blank" rel="noopener" hidden>♥ Bakchich</a>
+        </div>
       </div>
-      <p class="hint">Pour chaque scène, choisis comment le clip vertical sera monté.</p>
-      <ul class="scenes" id="scenes"></ul>
-    </section>
+      <span class="version" id="app-version"></span>
+    </footer>
   </main>
 
   <section id="editor" class="editor" hidden>
@@ -334,6 +360,72 @@
     <p class="hint" id="publish-summary"></p>
     <ul class="review-list" id="publish-list"></ul>
   </section>
+
+  <div class="wizard-backdrop" id="wizard" hidden>
+    <section class="wizard" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
+      <div class="wizard-dots" id="wizard-dots"></div>
+
+      <div class="wizard-step" data-step="0">
+        <img class="wizard-logo" src="/ui/logo.png" alt="" onerror="this.hidden = true">
+        <h2 id="wizard-title">Bienvenue sur Peeko</h2>
+        <p class="hint">Peeko garde tes meilleurs moments de live en clips verticaux, prêts pour TikTok, Shorts et Reels.
+          Quelques réglages et c'est parti.</p>
+        <div class="segmented" id="wizard-language">
+          <label><input type="radio" name="wizard-language" value="fr"> Français</label>
+          <label><input type="radio" name="wizard-language" value="en"> English</label>
+        </div>
+      </div>
+
+      <div class="wizard-step" data-step="1" hidden>
+        <h2>Ta chaîne</h2>
+        <div class="segmented" id="wizard-platform">
+          <label><input type="radio" name="wizard-platform" value="kick"> Kick</label>
+          <label><input type="radio" name="wizard-platform" value="twitch"> Twitch</label>
+        </div>
+        <div class="row">
+          <input id="wizard-channel" type="text" placeholder="nom de ta chaîne" autocomplete="off" spellcheck="false">
+        </div>
+        <p class="hint small">Elle apparaît dans le badge des clips. Sur Kick, Peeko lit aussi le chat pour repérer les moments drôles.</p>
+      </div>
+
+      <div class="wizard-step" data-step="2" hidden>
+        <h2>Quand tu appuies sur Clip</h2>
+        <div class="segmented" id="wizard-clip-mode">
+          <label><input type="radio" name="wizard-clip-mode" value="last"> Les dernières secondes</label>
+          <label><input type="radio" name="wizard-clip-mode" value="around"> Avant et après</label>
+        </div>
+        <div class="row" id="wizard-last-row">
+          <label for="wizard-last-seconds">Durée</label>
+          <select id="wizard-last-seconds">
+            <option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option>
+            <option value="45">45 s</option><option value="60">60 s</option><option value="90">90 s</option>
+          </select>
+        </div>
+        <p class="hint small">Pour noter un moment : le bouton ✂ Clip !, un raccourci clavier (Paramètres d’OBS › Raccourcis) ou dire « Peeko clip ».</p>
+      </div>
+
+      <div class="wizard-step" data-step="3" hidden>
+        <h2>Sous-titres et titres</h2>
+        <label class="switch"><input type="checkbox" id="wizard-subtitles"><span></span> Ajouter des sous-titres aux clips</label>
+        <label class="switch"><input type="checkbox" id="wizard-titles"><span></span> L'IA propose un titre et des hashtags</label>
+        <p class="hint small">Tout se fait sur ton PC. Il faut d'abord télécharger les modèles d'IA :</p>
+        <ul class="models" id="wizard-models"></ul>
+      </div>
+
+      <div class="wizard-step" data-step="4" hidden>
+        <h2>Dernière étape : tes scènes</h2>
+        <p class="hint">Pour chaque scène d'OBS, indique où sont ta webcam et ton jeu. Peeko les place en haut et en bas du
+          clip vertical.</p>
+        <p class="hint small">Tu pourras tout changer plus tard dans Réglages.</p>
+      </div>
+
+      <div class="row end wizard-nav">
+        <button type="button" class="ghost" id="wizard-skip">Passer</button>
+        <button type="button" id="wizard-back">Retour</button>
+        <button type="button" class="primary" id="wizard-next">Suivant</button>
+      </div>
+    </section>
+  </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>

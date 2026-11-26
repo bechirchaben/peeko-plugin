@@ -29,7 +29,7 @@ const EN = new Map(Object.entries({
   "Anglais": "English", "Français": "French", "Espagnol": "Spanish", "Arabe": "Arabic",
   "IA locale (Qwen3 4B) : rien ne quitte ton PC. Premier usage : téléchargement d'environ 4 Go. Sans carte NVIDIA, compte 1 à 2 minutes par clip. Le titre principal est dans la première langue cochée.":
     "Local AI (Qwen3 4B): nothing leaves your PC. First use downloads about 4 GB. Without an NVIDIA GPU, allow 1 to 2 minutes per clip. The main title uses the first checked language.",
-  "Live": "Stream", "✨ Écrire les textes manquants": "✨ Write missing texts", "Ouvrir les clips validés": "Open kept clips",
+  "✨ Écrire les textes manquants": "✨ Write missing texts", "Ouvrir les clips validés": "Open kept clips",
   "Dossier du live": "Stream folder", "En attente de la fin du live": "Waiting for the stream to end",
   "Téléchargement de l'IA…": "Downloading the AI…", "Chargement de l'IA…": "Loading the AI…", "✨ Écriture…": "✨ Writing…",
   "Pas encore de texte": "No text yet", "En file d'attente…": "Queued…", "✨ L'IA écrit…": "✨ AI is writing…",
@@ -80,6 +80,57 @@ const EN = new Map(Object.entries({
   "programmé": "scheduled", "envoi…": "uploading…", "traitement…": "processing…", "en ligne": "live",
   "erreur": "error", "annulé": "canceled",
   "Bientôt disponible": "Coming soon",
+  "Télécharger": "Download",
+  "Capture": "Capture", "Monter": "Edit", "Dossier": "Folder", "À trier": "To review", "Trier": "Review",
+  "Bientôt en un clic. En attendant, Peeko te prépare la vidéo et la légende.":
+    "One click, coming soon. Meanwhile Peeko prepares the video and the caption.",
+  "Détection automatique": "Automatic detection", "Signaler un bug": "Report a bug", "Guide": "Guide",
+  "Peeko est gratuit et fait par un streamer, sur son temps libre. S'il t'aide à sortir de bons clips, un petit soutien l'aide à continuer ♥":
+    "Peeko is free, made by a streamer in their spare time. If it helps you get great clips, a little support keeps it going ♥",
+  "Bienvenue sur Peeko": "Welcome to Peeko", "Ta chaîne": "Your channel", "Passer": "Skip", "Suivant": "Next",
+  "Retour": "Back", "Sous-titres et titres": "Subtitles and titles", "Configurer mes scènes": "Set up my scenes",
+  "Dernière étape : tes scènes": "Last step: your scenes", "C'est prêt !": "All set!", "Chaîne enregistrée": "Channel saved",
+  "nom de ta chaîne": "your channel name",
+  "Peeko garde tes meilleurs moments de live en clips verticaux, prêts pour TikTok, Shorts et Reels. Quelques réglages et c'est parti.":
+    "Peeko keeps your best stream moments as vertical clips, ready for TikTok, Shorts and Reels. A few settings and you're good to go.",
+  "Elle apparaît dans le badge des clips. Sur Kick, Peeko lit aussi le chat pour repérer les moments drôles.":
+    "It appears in the clip badge. On Kick, Peeko also reads the chat to spot funny moments.",
+  "Pour noter un moment : le bouton ✂ Clip !, un raccourci clavier (Paramètres d’OBS › Raccourcis) ou dire « Peeko clip ».":
+    "To mark a moment: the ✂ Clip! button, a hotkey (OBS Settings › Hotkeys) or say “Peeko clip”.",
+  "L'IA propose un titre et des hashtags": "The AI suggests a title and hashtags",
+  "Tout se fait sur ton PC. Il faut d'abord télécharger les modèles d'IA :": "Everything runs on your PC. First download the AI models:",
+  "Pour chaque scène d'OBS, indique où sont ta webcam et ton jeu. Peeko les place en haut et en bas du clip vertical.":
+    "For each OBS scene, tell Peeko where your webcam and your game are. Peeko puts them at the top and bottom of the vertical clip.",
+  "Tu pourras tout changer plus tard dans Réglages.": "You can change everything later in Settings.",
+  "Modèles d'IA": "AI models", "Voir": "View", "✓ Prêt": "✓ Ready", "Prêts": "Ready",
+  "Téléchargés une seule fois, seulement si tu le demandes. Ensuite, tout marche sans Internet.":
+    "Downloaded once, only when you ask. After that, everything works offline.",
+  "Sous-titres (rapide)": "Subtitles (fast)", "Sous-titres (maximale)": "Subtitles (best)",
+  "Pack NVIDIA": "NVIDIA pack", "cuBLAS : sous-titres et titres sur ta carte graphique, bien plus rapides":
+    "cuBLAS: subtitles and titles on your graphics card, much faster",
+  "Téléchargement lancé": "Download started",
+  "Télécharge les modèles d'IA pour les sous-titres et les titres.": "Download the AI models for subtitles and titles.",
+  "Télécharge le modèle d'IA des sous-titres.": "Download the subtitles AI model.",
+  "Télécharge le modèle d'IA des titres.": "Download the titles AI model.",
+  "Sous-titres : télécharge d'abord le modèle (Réglages › Modèles d'IA)": "Subtitles: download the model first (Settings › AI models)",
+  "Réglages": "Settings", "Détection": "Detection", "Chat": "Chat", "Voix": "Voice", "Clips": "Clips",
+  "Regarde, corrige le titre, puis garde ou jette.": "Watch, fix the title, then keep or discard.",
+  "Bientôt : publication en un clic sur YouTube, TikTok et Instagram. En attendant, Peeko te prépare la vidéo et la légende.":
+    "Coming soon: one-click publishing to YouTube, TikTok and Instagram. Meanwhile, Peeko prepares the video and the caption.",
+  "Quand tu appuies sur Clip": "When you press Clip", "Les dernières secondes": "The last seconds",
+  "Avant et après": "Before and after", "Durée": "Length",
+  "Le clip est écrit tout de suite, sans attendre la suite du live.": "The clip is saved right away, without waiting for what comes next.",
+  "Moments détectés : secondes avant": "Detected moments: seconds before",
+  "Badge de la chaîne sous la webcam": "Channel badge under the webcam",
+  "Ajouter des sous-titres aux clips": "Add subtitles to clips", "Activés": "On", "Désactivés": "Off",
+  "Titres par l'IA": "AI titles", "Micro et voix": "Microphone and voice", "Chat Kick": "Kick chat",
+  "Besoin d'aide ?": "Need help?", "Soutenir Peeko": "Support Peeko",
+  "Peeko est gratuit. Si ça t'aide, un petit don fait plaisir ♥": "Peeko is free. If it helps you, a small donation is appreciated ♥",
+  "Un fichier .zip sur ton PC avec les journaux de Peeko et d'OBS, tes réglages et tes versions (sans tes comptes, tes clips ni le chat). Envoie-le à la personne qui t'aide.":
+    "A .zip file on your PC with Peeko and OBS logs, your settings and versions (without your accounts, clips or chat). Send it to the person helping you.",
+  "Aide": "Help", "Créer un rapport de bug": "Create a bug report", "Guide d'utilisation": "User guide",
+  "Un problème ? Le rapport de bug rassemble les journaux de Peeko et d'OBS, tes réglages et tes versions dans un fichier .zip sur ton PC (sans tes comptes, tes clips ni le chat). Envoie-le à la personne qui t'aide.":
+    "A problem? The bug report gathers Peeko and OBS logs, your settings and versions into a .zip file on your PC (without your accounts, clips or chat). Send it to the person helping you.",
   "Bientôt : Peeko publiera tes clips sur YouTube, TikTok et Instagram en un clic. En attendant, tout reste sur ton PC : tu publies toi-même, Peeko te prépare la vidéo et les textes.":
     "Coming soon: Peeko will publish your clips to YouTube, TikTok and Instagram in one click. Meanwhile everything stays on your PC: you post yourself, Peeko prepares the video and the texts.",
   "Publié sur :": "Posted on:", "📂 Afficher le fichier": "📂 Show file", "📋 Copier le titre": "📋 Copy title",
@@ -189,6 +240,11 @@ const EN = new Map(Object.entries({
 }));
 
 const PATTERNS = [
+  [/^Rapport créé : (.+)$/, (m) => `Report created: ${m[1]}`],
+  [/^Nouvelle version de Peeko : (.+)$/, (m) => `New Peeko version: ${m[1]}`],
+  [/^Télécharger \((.+) (Go|Mo)\)$/, (m) => `Download (${m[1].replace(",", ".")} ${m[2] === "Go" ? "GB" : "MB"})`],
+  [/^(\d+) à télécharger$/, (m) => `${m[1]} to download`],
+  [/^(\d+) clip\(s\) à trier\.$/, (m) => `${m[1]} clip(s) to review.`],
   [/^Clip (\d+) sur (\d+) · (.+)$/, (m) => `Clip ${m[1]} of ${m[2]} · ${tr(m[3])}`],
   [/^(\d+) clip\(s\) prêts à poster\.(.*)$/, (m) => `${m[1]} clip(s) ready to post.${m[2] ? ` ${tr(m[2].trim())}` : ""}`],
   [/^(\d+) moment\(s\) ignoré\(s\) : moins de 6 s de vidéo enregistrée \(capture arrêtée trop tôt \?\)\.$/,

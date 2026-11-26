@@ -334,6 +334,16 @@ class TitleSettings:
         return {"auto": self.auto, "languages": list(self.languages)}
 
 
+MANUAL_MODES = ("around", "last")
+
+
+def _choice(data: dict, key: str, default: str, allowed: tuple[str, ...], what: str) -> str:
+    value = data.get(key, default)
+    if value not in allowed:
+        raise SettingsError(f"Réglage inconnu pour « {what} » : {value}")
+    return value
+
+
 @dataclass(frozen=True)
 class MontageSettings:
     """Montage des clips verticaux à la fin du live."""
@@ -343,6 +353,10 @@ class MontageSettings:
     after: int = 20  # secondes gardées après
     max_length: int = 60
     overlay: bool = True  # badge « logo + Kick : chaîne » (ou Twitch) sous la webcam, avec le nom de la carte Chaîne
+    # Clip à la main (raccourci, bouton, « Peeko clip ») : « around » = autour du moment (avant + un peu après),
+    # « last » = seulement les `last_seconds` dernières secondes, écrites tout de suite (pas d'attente).
+    manual_mode: str = "around"
+    last_seconds: int = 30
 
     @classmethod
     def from_dict(cls, data: Any) -> MontageSettings:
@@ -356,6 +370,8 @@ class MontageSettings:
             after=_int_in(data, "after", 20, (5, 40), "secondes après"),
             max_length=_int_in(data, "max_length", 60, (20, 180), "durée maximale"),
             overlay=bool(data.get("overlay", True)),
+            manual_mode=_choice(data, "manual_mode", "around", MANUAL_MODES, "mode du clip à la main"),
+            last_seconds=_int_in(data, "last_seconds", 30, (10, 120), "dernières secondes"),
         )
 
     def to_dict(self) -> dict:
@@ -365,6 +381,8 @@ class MontageSettings:
             "after": self.after,
             "max_length": self.max_length,
             "overlay": self.overlay,
+            "manual_mode": self.manual_mode,
+            "last_seconds": self.last_seconds,
         }
 
 
@@ -429,6 +447,7 @@ class Settings:
     titles: TitleSettings = field(default_factory=TitleSettings)
     publish: PublishSettings = field(default_factory=PublishSettings)
     language: str = "auto"  # interface : auto (langue de Windows), fr, en
+    onboarded: bool = False  # premier lancement guidé terminé (ou passé)
     # Score combiné (chat + micro) à atteindre pour garder un moment. Le raccourci et les clips Kick passent toujours.
     threshold: float = 1.0
 
@@ -457,6 +476,8 @@ class Settings:
         titles = TitleSettings.from_dict(data.get("titles"))
         publish = PublishSettings.from_dict(data.get("publish"))
         language = data.get("language", "auto")
+        # Réglages d'avant l'assistant : déjà configuré si une chaîne ou une scène est renseignée
+        onboarded = bool(data.get("onboarded", bool(kick_slug or twitch_login or raw_scenes)))
         if language not in ("auto", "fr", "en"):
             raise SettingsError(f"Langue de l'interface inconnue « {language} »")
         threshold = _number(data, "threshold", "Seuil") if "threshold" in data else 1.0
@@ -478,6 +499,7 @@ class Settings:
             titles=titles,
             publish=publish,
             language=language,
+            onboarded=onboarded,
             threshold=round(threshold, 2),
         )
 
@@ -498,6 +520,7 @@ class Settings:
             "titles": self.titles.to_dict(),
             "publish": self.publish.to_dict(),
             "language": self.language,
+            "onboarded": self.onboarded,
             "threshold": self.threshold,
         }
 

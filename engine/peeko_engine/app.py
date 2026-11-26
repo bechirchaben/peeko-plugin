@@ -30,11 +30,16 @@ from .editor import MontageManager
 from .moments import MomentJudge
 from .review import ClipReview, ReviewError
 from .publish.manager import Publisher
+from .publish.oauth import app_config
 from .publish.queue import PublishError
 from .voice import VoiceCommand
 from .config import Settings, SettingsError, SettingsStore, normalize_kick_slug
 from .kick import KickError, fetch_channel
 from .sources import suggest_sources
+from .support import build_report, setup_logging
+from .models import ModelStore
+from .updates import UpdateChecker
+from .subtitles import model_for
 
 log = logging.getLogger("peeko")
 
@@ -65,6 +70,8 @@ VOICE = web.AppKey("voice", VoiceCommand)
 MONTAGE = web.AppKey("montage", MontageManager)
 REVIEW = web.AppKey("review", ClipReview)
 PUBLISHER = web.AppKey("publisher", Publisher)
+MODELS = web.AppKey("models", ModelStore)
+UPDATES = web.AppKey("updates", UpdateChecker)
 PORT = web.AppKey("port", dict)  # {"port": …} : connu une fois le serveur lancé
 # Une balise <video> ne peut pas envoyer d'en-tête : pour la vidéo, le jeton passe dans l'adresse.
 TOKEN_IN_QUERY = {"/api/clips/video", "/api/publish/video"}
@@ -86,7 +93,11 @@ async def guard(request: web.Request, handler):
     if request.path.startswith("/api/") and not secrets.compare_digest(sent, request.app[TOKEN]):
         return json_error(403, "Jeton Peeko manquant ou invalide")
     try:
-        return await handler(request)
+        response = await handler(request)
+        if request.path.startswith("/ui/"):
+            # après une mise à jour, le dock d'OBS doit recharger l'interface (pas l'ancienne en cache)
+            response.headers["Cache-Control"] = "no-cache"
+        return response
     except SettingsError as exc:
         return json_error(400, str(exc))
     except CaptureError as exc:
@@ -132,8 +143,30 @@ async def get_state(request: web.Request) -> web.Response:
             "montage": request.app[MONTAGE].status(),
             "review": request.app[REVIEW].status(),
             "publish": request.app[PUBLISHER].status(),
+            "links": site_links(),
+            "models": models_status(request.app),
+            "update": request.app[UPDATES].status(),
         }
     )
+
+
+# Liens de don de l'auteur de Peeko (modifiables dans apps.json → "donate")
+DONATE_DEFAULTS = {
+    "buymeacoffee": "https://buymeacoffee.com/0.bach",
+    "bakchich": "https://ba9chich.com/fr/bach",
+}
+
+
+def site_links() -> dict:
+    """Liens vers le site public de Peeko (guide), s'il est renseigné dans apps.json."""
+    site = str(app_config().get("site_url") or "").rstrip("/")
+    config = app_config()
+    donate = {k: v for k, v in {**DONATE_DEFAULTS, **(config.get("donate") or {})}.items()
+              if k in DONATE_DEFAULTS and str(v).startswith("https://")}
+    links: dict = {"donate": donate}
+    if site.startswith("https://"):
+        links.update(guide=f"{site}/guide.html", guide_fr=f"{site}/guide-fr.html")
+    return links
 
 
 async def put_settings(request: web.Request) -> web.Response:
@@ -216,6 +249,19 @@ async def browse_folder(request: web.Request) -> web.Response:
     initial = request.app[SETTINGS].value.clips_dir
     path = await asyncio.get_running_loop().run_in_executor(None, ask_directory, initial)
     return web.json_response({"path": path})
+
+
+async def open_link(request: web.Request) -> web.Response:
+    """Ouvre un lien externe dans le navigateur de Windows : le dock d'OBS n'ouvre pas les nouvelles fenêtres."""
+    try:
+        payload = await request.json()
+    except ValueError as exc:
+        raise SettingsError("Lien illisible") from exc
+    url = str((payload or {}).get("url", "")) if isinstance(payload, dict) else ""
+    if not url.startswith("https://") or len(url) > 2048 or any(c in url for c in "\r\n\"<>"):
+        raise SettingsError("Lien refusé")
+    webbrowser.open(url)
+    return web.json_response({"ok": True})
 
 
 async def open_external(request: web.Request) -> web.Response:
@@ -519,6 +565,39 @@ async def oauth_instagram_complete(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "message": page_language(request)["done"].format(name=f"@{name}")})
 
 
+# --- modèles d'IA ---
+
+
+def models_status(app: web.Application) -> dict:
+    return app[MODELS].status(model_for(app[SETTINGS].value.subtitles.quality))
+
+
+async def models_download(request: web.Request) -> web.Response:
+    """Téléchargement lancé par le streamer (jamais automatiquement)."""
+    name = request.match_info["name"]
+    try:
+        request.app[MODELS].start(name)
+    except ValueError as exc:
+        raise SettingsError(str(exc)) from exc
+    return web.json_response({"models": models_status(request.app)})
+
+
+# --- aide ---
+
+
+async def support_report(request: web.Request) -> web.Response:
+    """Rapport de bug : un .zip créé sur le PC (rien n'est envoyé), puis affiché dans l'explorateur."""
+    settings = request.app[SETTINGS].value
+    extra = {"obs": obs_state(request.app), "capture": request.app[CAPTURE].status()}
+    target_dir = Path(settings.clips_dir) / "Rapports"
+    path = await asyncio.get_running_loop().run_in_executor(
+        None, build_report, request.app[STORE].path.parent, target_dir, extra
+    )
+    log.info("rapport de bug créé : %s", path)
+    subprocess.Popen(["explorer", f"/select,{path}"])  # noqa: S603,S607
+    return web.json_response({"path": str(path)})
+
+
 # --- application ---
 
 
@@ -540,6 +619,8 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
     app[MOMENTS] = MomentJudge(app[CAPTURE], lambda: holder.value)  # avant les détecteurs (ordre des listeners)
     app[CHAT] = ChatMonitor(app[CAPTURE], app[MOMENTS], lambda: app[HTTP], lambda: holder.value)
     app[VOICE] = VoiceCommand(store.path.parent / "models", lambda: app[HTTP], lambda at: voice_clip(app, at))
+    app[MODELS] = ModelStore(store.path.parent / "models")
+    app[UPDATES] = UpdateChecker(lambda: app[HTTP])
     app[REVIEW] = ClipReview(app[CAPTURE], lambda: holder.value)
     app[PORT] = {"port": 0}
     app[PUBLISHER] = Publisher(
@@ -564,6 +645,7 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
             web.get("/api/kick/channel", get_kick_channel),
             web.post("/api/browse-folder", browse_folder),
             web.post("/api/open-external", open_external),
+            web.post("/api/open-link", open_link),
             web.post("/api/capture/start", capture_start),
             web.post("/api/capture/stop", capture_stop),
             web.post("/api/capture/clip", capture_clip),
@@ -583,6 +665,8 @@ def create_app(store: SettingsStore, bridge: ObsBridge, token: str) -> web.Appli
             web.post("/api/publish/cancel", publish_cancel),
             web.post("/api/publish/retry", publish_retry),
             web.post("/api/publish/manual", publish_manual),
+            web.post("/api/support/report", support_report),
+            web.post("/api/models/{name}/download", models_download),
             web.post("/api/publish/reveal", publish_reveal),
             web.post("/api/accounts/{platform}/connect", account_connect),
             web.post("/api/accounts/{platform}/disconnect", account_disconnect),
@@ -619,6 +703,7 @@ async def serve(config_dir: Path, bridge: ObsBridge, port: int | None, open_brow
     app[PORT]["port"] = real_port
     if app[PUBLISHER].enabled():
         app[PUBLISHER].queue.start()  # reprend les publications programmées
+    app[UPDATES].start()
 
     bridge.start()
     bridge.send({"type": "ready", "url": url, "version": __version__})
@@ -673,10 +758,18 @@ def main() -> None:
     parser.add_argument("--config-dir", type=Path, help="dossier des réglages (défaut : plugin_config\\peeko d'OBS)")
     parser.add_argument("--port", type=int, help="port local (défaut : 48620 à 48629, sinon libre)")
     parser.add_argument("--open", action="store_true", help="mode autonome : ouvrir l'interface dans le navigateur")
+    parser.add_argument("--self-test", action="store_true", help="vérifier l'installation puis quitter")
     args = parser.parse_args()
+    if args.self_test:
+        import json
 
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
+        from .support import self_test
+
+        print(json.dumps(self_test(), ensure_ascii=False))
+        return
+
     config_dir = args.config_dir or Path(os.environ.get("PEEKO_CONFIG_DIR") or default_config_dir())
+    setup_logging(config_dir)
     bridge = ObsBridge.from_stdio() if os.environ.get("PEEKO_BRIDGE") == "stdio" else ObsBridge.disconnected()
     try:
         asyncio.run(serve(config_dir, bridge, args.port, args.open))

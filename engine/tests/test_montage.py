@@ -264,3 +264,15 @@ def test_badge_name_comes_from_the_channel_card(tmp_path):
         for s in (kick, twitch, hidden)
     ]
     assert names == ["heyitsbach", "CoconutB", ""]
+
+
+def test_last_seconds_mode_keeps_only_what_came_before():
+    # info(("hotkey", 100)) : moment à 100 s de la fin d'un fichier de 180 s, donc à la position 80 s
+    [clip] = plan_clips(info(("hotkey", 100)), duration=180, before=15, after=20, max_length=60, last_seconds=30)
+    assert (clip.start, clip.end) == (pytest.approx(50.0), pytest.approx(80.0))
+    [clip] = plan_clips(info(("voice", 100)), duration=180, before=15, after=20, max_length=60, last_seconds=30)
+    assert clip.end == pytest.approx(79.7)  # coupé juste avant « Peeko clip »
+    [clip] = plan_clips(info(("hotkey", 168)), duration=180, before=15, after=20, max_length=60, last_seconds=30)
+    assert (clip.start, clip.end) == (0.0, pytest.approx(12.0))  # début de capture : plus court, rien après
+    [auto] = plan_clips(info(("chat_laugh", 100)), duration=180, before=15, after=20, max_length=60, last_seconds=30)
+    assert (auto.start, auto.end) == (pytest.approx(65.0), pytest.approx(100.0))  # détection auto : inchangée

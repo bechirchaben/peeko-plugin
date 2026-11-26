@@ -18,3 +18,8 @@ spikes/*.log
 
 # Paquet Python installé en mode éditable
 *.egg-info/
+
+# Paquets (moteur figÃ©, installeur)
+engine/dist/
+engine/build/
+dist/
