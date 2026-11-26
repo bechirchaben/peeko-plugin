@@ -98,6 +98,57 @@ def test_nvidia_pack_extracts_cublas(tmp_path, monkeypatch):
     assert wait_for(other, "nvidia") == "error" and "SHA-256" in other._jobs["nvidia"]["error"]
 
 
+def test_nvidia_wheel_uses_pinned_windows_version(monkeypatch):
+    win = {"filename": "nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+           "url": "https://files.pythonhosted.org/packages/w/win.whl"}
+    seen = []
+
+    def urlopen(url, timeout=0):
+        seen.append(url)
+        return FakeResponse(json.dumps({"urls": [win]}).encode())
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", urlopen)
+    assert models.nvidia_wheel() == win
+    assert seen == [f"https://pypi.org/pypi/nvidia-cublas-cu12/{models.NVIDIA_VERSION}/json"]
+
+
+def test_nvidia_wheel_falls_back_to_newest_windows_release(monkeypatch):
+    def wheel(version, platform, **extra):
+        return {"filename": f"nvidia_cublas_cu12-{version}-py3-none-{platform}.whl",
+                "url": f"https://files.pythonhosted.org/packages/{version}/{platform}.whl", **extra}
+
+    releases = {
+        "12.10.0.1": [wheel("12.10.0.1", "manylinux_2_27_x86_64")],  # la plus récente : Linux seulement
+        "12.9.9.0": [wheel("12.9.9.0", "win_amd64", yanked=True)],  # retirée
+        "12.9.5.0rc1": [wheel("12.9.5.0rc1", "win_amd64")],  # pré-version
+        "12.9.4.0": [wheel("12.9.4.0", "win_amd64")],
+        "12.4.5.8": [wheel("12.4.5.8", "win_amd64")],
+    }
+
+    def urlopen(url, timeout=0):
+        if url.endswith(f"/{models.NVIDIA_VERSION}/json"):
+            raise models.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return FakeResponse(json.dumps({"urls": releases.get("12.10.0.1", []), "releases": releases}).encode())
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", urlopen)
+    assert models.nvidia_wheel()["filename"].startswith("nvidia_cublas_cu12-12.9.4.0-")
+
+    releases.clear()
+    with pytest.raises(RuntimeError, match="introuvable"):
+        models.nvidia_wheel()
+
+
+def test_nvidia_offline_error_is_readable(tmp_path, monkeypatch):
+    def urlopen(url, timeout=0):
+        raise models.urllib.error.URLError("getaddrinfo failed")
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", urlopen)
+    store = ModelStore(tmp_path)
+    store.start("nvidia")
+    assert wait_for(store, "nvidia") == "error"
+    assert store._jobs["nvidia"]["error"].startswith("Téléchargement interrompu : vérifie ta connexion internet")
+
+
 def test_whisper_never_downloads_by_itself(monkeypatch):
     from peeko_engine.subtitles import Transcriber
 

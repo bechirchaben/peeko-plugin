@@ -485,6 +485,7 @@ function modelRows(models) {
     if (info.state === "downloading") {
       children.push(el("div", { className: "progress" }, [el("span", { style: `width: ${Math.round((info.progress || 0) * 100)}%` })]));
     }
+    if (info.state === "error" && info.error) children.push(el("p", { className: "model-error", textContent: info.error }));
     return el("li", { className: "model" }, children);
   });
 }

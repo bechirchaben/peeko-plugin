@@ -6,6 +6,20 @@ cours sur Discord : écris-la ici avant de lancer l'annonce.
 Format : `## <version>` (avec la date si tu veux), des puces en français, puis une sous-section
 `### English` facultative avec les mêmes puces en anglais.
 
+## 0.1.3 — 26/11/2026
+
+- Correction : le téléchargement du pack NVIDIA échouait (« Erreur ») depuis que la dernière version de cuBLAS
+  n'existe plus que pour Linux. Peeko prend maintenant la bonne version pour Windows.
+- Quand un modèle d'IA ne se télécharge pas, la raison s'affiche sous la ligne (avant, il fallait survoler
+  « Erreur »).
+
+### English
+
+- Fix: the NVIDIA pack download failed (“Error”) since the latest cuBLAS release is Linux-only. Peeko now picks
+  the right Windows version.
+- When an AI model fails to download, the reason now shows under the row (before, you had to hover over
+  “Error”).
+
 ## 0.1.2 — 26/11/2026
 
 - Nouveau : un lien vers le Discord de Peeko en bas du dock, pour demander de l'aide, proposer des idées et

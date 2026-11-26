@@ -522,6 +522,9 @@ Ce qui ressort de la recherche :
   `community/webhooks.local.json`, ignoré par git.
 - **Version 0.1.2 (26/11)** : lien vers le Discord en bas du dock ; « Signaler un bug » renvoie vers #bugs.
   L'installeur est hébergé sur Google Drive (lien dans `site/version.json`, repris par `announce.py`).
+- **Version 0.1.3 (26/11)** : pack NVIDIA réparé. La dernière version de `nvidia-cublas-cu12` sur PyPI
+  (12.9.3.13) n'a plus de roue Windows ; la version est maintenant figée (`NVIDIA_VERSION` dans `models.py`),
+  avec repli sur la plus récente qui en a une. L'erreur d'un téléchargement de modèle s'affiche sous la ligne.
 
 ## Plus tard
 - Twitch et YouTube Live comme sources.

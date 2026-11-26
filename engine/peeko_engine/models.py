@@ -17,6 +17,7 @@ import os
 import shutil
 import threading
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -30,6 +31,9 @@ WHISPER_REPOS = {
 }
 TITLES_REPO = "jncraton/Qwen3-4B-Instruct-2507-ct2-int8"
 NVIDIA_PACKAGE = "nvidia-cublas-cu12"
+# Version figée : la dernière version de PyPI n'a pas toujours de roue Windows (12.9.3.13 : Linux seulement).
+# Si celle-ci disparaît, on prend la plus récente qui a une roue Windows.
+NVIDIA_VERSION = "12.9.2.10"
 NVIDIA_DLLS = ("cublas64_12.dll", "cublasLt64_12.dll")
 # Tailles approximatives (affichées avant le téléchargement ; la vraie taille est relue en ligne)
 SIZES_MB = {"small": 480, "medium": 1530, "large-v3": 3090, "titles": 4040, "nvidia": 550}
@@ -94,6 +98,41 @@ def hf_cache_folder(repo: str) -> Path:
     from huggingface_hub.constants import HF_HUB_CACHE
 
     return Path(HF_HUB_CACHE) / ("models--" + repo.replace("/", "--"))
+
+
+def _windows_wheel(files: list[dict]) -> dict | None:
+    return next((f for f in files if f["filename"].endswith("win_amd64.whl") and not f.get("yanked")), None)
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(part) for part in version.split("."))
+    except ValueError:
+        return ()  # pré-version (12.9.0rc1…) : jamais choisie
+
+
+def nvidia_wheel() -> dict:
+    """La roue Windows de cuBLAS : la version figée, sinon la plus récente qui en a une."""
+    def fetch(path: str) -> dict:
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{NVIDIA_PACKAGE}/{path}json", timeout=30) as resp:
+            return json.load(resp)
+
+    wheel = None
+    try:
+        wheel = _windows_wheel(fetch(f"{NVIDIA_VERSION}/")["urls"])
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+    if wheel is None:
+        releases = fetch("").get("releases", {})
+        for version in sorted(releases, key=_version_key, reverse=True):
+            if _version_key(version) and (wheel := _windows_wheel(releases[version])):
+                break
+    if wheel is None:
+        raise RuntimeError("Pack NVIDIA introuvable sur PyPI pour Windows. Signale-le sur le Discord de Peeko.")
+    if not wheel["url"].startswith("https://files.pythonhosted.org/"):
+        raise RuntimeError("adresse de téléchargement inattendue")
+    return wheel
 
 
 def folder_size(path: Path) -> int:
@@ -201,20 +240,17 @@ class ModelStore:
             done.set()
 
     def _download_nvidia(self, job: dict) -> None:
-        with urllib.request.urlopen(f"https://pypi.org/pypi/{NVIDIA_PACKAGE}/json", timeout=30) as resp:
-            meta = json.load(resp)
-        wheel = next((f for f in meta["urls"] if f["filename"].endswith("win_amd64.whl")), None)
-        if wheel is None:
-            raise RuntimeError("roue Windows introuvable sur PyPI")
-        if not wheel["url"].startswith("https://files.pythonhosted.org/"):
-            raise RuntimeError("adresse de téléchargement inattendue")
-        total = int(wheel.get("size") or 0)
-        buffer = io.BytesIO()
-        with urllib.request.urlopen(wheel["url"], timeout=60) as resp:
-            while chunk := resp.read(1024 * 1024):
-                buffer.write(chunk)
-                if total:
-                    job["progress"] = round(min(0.99, buffer.tell() / total), 3)
+        try:
+            wheel = nvidia_wheel()
+            total = int(wheel.get("size") or 0)
+            buffer = io.BytesIO()
+            with urllib.request.urlopen(wheel["url"], timeout=60) as resp:
+                while chunk := resp.read(1024 * 1024):
+                    buffer.write(chunk)
+                    if total:
+                        job["progress"] = round(min(0.99, buffer.tell() / total), 3)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            raise RuntimeError(f"Téléchargement interrompu : vérifie ta connexion internet, puis réessaie. ({exc})") from exc
         expected = (wheel.get("digests") or {}).get("sha256")
         if expected:
             import hashlib
